@@ -7,6 +7,86 @@ export interface MergeResult {
   warnings: string[];
 }
 
+const PAINT_PROPS = new Set(["fills", "strokes"]);
+const EFFECT_PROP = "effects";
+const LAYOUT_GRID_PROP = "layoutGrids";
+
+function replaceArrayBindings(
+  node: SceneNode,
+  prop: string,
+  bindings: any[],
+  keepVar: Variable,
+  mergeIds: Set<string>,
+  perVariable: Record<string, number>,
+): number {
+  let replaced = 0;
+
+  if (PAINT_PROPS.has(prop) && prop in node) {
+    const arr = [...(node as any)[prop]] as Paint[];
+    let changed = false;
+    for (let i = 0; i < bindings.length; i++) {
+      const item = bindings[i];
+      if (item && typeof item === "object" && "id" in item && mergeIds.has(item.id)) {
+        try {
+          const oldPaint = arr[i] as SolidPaint;
+          const newPaint = figma.variables.setBoundVariableForPaint(oldPaint, "color", keepVar);
+          arr[i] = newPaint;
+          changed = true;
+          replaced++;
+          perVariable[item.id] = (perVariable[item.id] || 0) + 1;
+        } catch { /* skip unsupported paint */ }
+      }
+    }
+    if (changed) {
+      (node as any)[prop] = arr;
+    }
+  } else if (prop === EFFECT_PROP && "effects" in node) {
+    const arr = [...(node as BlendMixin).effects];
+    let changed = false;
+    for (let i = 0; i < arr.length; i++) {
+      const effect = arr[i] as any;
+      const ebv = effect.boundVariables;
+      if (!ebv) continue;
+      for (const [field, alias] of Object.entries(ebv)) {
+        if (alias && typeof alias === "object" && "id" in (alias as any) && mergeIds.has((alias as any).id)) {
+          try {
+            arr[i] = figma.variables.setBoundVariableForEffect(arr[i], field as any, keepVar);
+            changed = true;
+            replaced++;
+            perVariable[(alias as any).id] = (perVariable[(alias as any).id] || 0) + 1;
+          } catch { /* skip unsupported effect field */ }
+        }
+      }
+    }
+    if (changed) {
+      (node as BlendMixin).effects = arr;
+    }
+  } else if (prop === LAYOUT_GRID_PROP && "layoutGrids" in node) {
+    const arr = [...(node as FrameMixin).layoutGrids];
+    let changed = false;
+    for (let i = 0; i < arr.length; i++) {
+      const grid = arr[i] as any;
+      const gbv = grid.boundVariables;
+      if (!gbv) continue;
+      for (const [field, alias] of Object.entries(gbv)) {
+        if (alias && typeof alias === "object" && "id" in (alias as any) && mergeIds.has((alias as any).id)) {
+          try {
+            arr[i] = figma.variables.setBoundVariableForLayoutGrid(arr[i], field as any, keepVar);
+            changed = true;
+            replaced++;
+            perVariable[(alias as any).id] = (perVariable[(alias as any).id] || 0) + 1;
+          } catch { /* skip unsupported grid field */ }
+        }
+      }
+    }
+    if (changed) {
+      (node as FrameMixin).layoutGrids = arr;
+    }
+  }
+
+  return replaced;
+}
+
 function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>, perVariable: Record<string, number>): number {
   let replaced = 0;
   const bv = (node as any).boundVariables;
@@ -17,18 +97,7 @@ function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>,
 
   for (const [prop, binding] of Object.entries(bv)) {
     if (Array.isArray(binding)) {
-      for (let i = 0; i < binding.length; i++) {
-        const item = binding[i];
-        if (item && typeof item === "object" && "id" in item && mergeIds.has(item.id)) {
-          try {
-            (node as any).setBoundVariable(prop, i, keepVar);
-            replaced++;
-            perVariable[item.id] = (perVariable[item.id] || 0) + 1;
-          } catch {
-            // Some properties may not support indexed setBoundVariable
-          }
-        }
-      }
+      replaced += replaceArrayBindings(node, prop, binding, keepVar, mergeIds, perVariable);
     } else if (binding && typeof binding === "object" && "id" in binding && mergeIds.has((binding as any).id)) {
       try {
         (node as any).setBoundVariable(prop, keepVar);
