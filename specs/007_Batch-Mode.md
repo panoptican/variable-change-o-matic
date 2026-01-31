@@ -1,5 +1,7 @@
 # 007: Batch Mode
 
+## Status: COMPLETE
+
 ## Description
 
 An advanced workflow that lets users define multiple merge groups and execute them all in one operation. Each merge group has one keep variable and one or more merge variables. Users build up their full consolidation plan, review it as a summary table, then execute everything at once. This is designed for large-scale variable cleanup — e.g., consolidating an entire color scale.

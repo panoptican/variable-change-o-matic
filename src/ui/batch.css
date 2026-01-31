@@ -1,0 +1,82 @@
+.tab-bar {
+  display: flex;
+  gap: 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--figma-color-border, #ddd);
+}
+
+.tab {
+  flex: 1;
+  padding: 8px;
+  border: none;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--figma-color-text-secondary, #888);
+  border-bottom: 2px solid transparent;
+}
+
+.tab.active {
+  color: var(--figma-color-text, #333);
+  border-bottom-color: var(--figma-color-bg-brand, #0d99ff);
+}
+
+.batch-table {
+  margin-top: 12px;
+  border: 1px solid var(--figma-color-border, #ddd);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.batch-header {
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--figma-color-bg-secondary, #f8f8f8);
+  color: var(--figma-color-text-secondary, #666);
+}
+
+.batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-top: 1px solid var(--figma-color-border, #eee);
+  font-size: 11px;
+}
+
+.batch-row-info {
+  flex: 1;
+  overflow: hidden;
+}
+
+.batch-arrow {
+  color: var(--figma-color-text-secondary, #888);
+  margin: 0 2px;
+}
+
+.batch-count {
+  color: var(--figma-color-text-secondary, #888);
+}
+
+.batch-error {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #e53935;
+  background: #fef2f2;
+  border-top: 1px solid var(--figma-color-border, #eee);
+}
+
+.batch-progress {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--figma-color-text-secondary, #666);
+  border-top: 1px solid var(--figma-color-border, #eee);
+  text-align: center;
+}
+
+.batch-table .merge-actions {
+  padding: 8px 10px;
+  border-top: 1px solid var(--figma-color-border, #eee);
+}

@@ -1,4 +1,4 @@
-import type { MessageToMain, MessageToUI } from "./messages";
+import type { MessageToMain, MessageToUI, BatchGroupResult } from "./messages";
 import { loadVariables } from "./load-variables";
 import { scanFile } from "./scan";
 import { executeMerge } from "./replace";
@@ -39,6 +39,20 @@ figma.ui.onmessage = (msg: MessageToMain) => {
     } catch (e) {
       postToUI({ type: "error", message: `Merge failed: ${e}` });
     }
+  } else if (msg.type === "execute-batch") {
+    const results: BatchGroupResult[] = [];
+    for (let i = 0; i < msg.groups.length; i++) {
+      postToUI({ type: "batch-progress", groupIndex: i, totalGroups: msg.groups.length });
+      const group = msg.groups[i];
+      try {
+        const result = executeMerge(group.keepId, group.mergeIds);
+        results.push({ keepId: group.keepId, ...result });
+      } catch (e) {
+        results.push({ keepId: group.keepId, replacedCount: 0, deletedCount: 0, error: `${e}` });
+      }
+    }
+    postToUI({ type: "batch-complete", results });
+    sendVariables();
   }
 };
 
