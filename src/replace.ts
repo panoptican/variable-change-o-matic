@@ -1,10 +1,13 @@
+import { walkAllNodes } from "./traverse";
+
 export interface MergeResult {
   replacedCount: number;
+  replacedPerVariable: Record<string, number>;
   deletedCount: number;
   warnings: string[];
 }
 
-function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>): number {
+function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>, perVariable: Record<string, number>): number {
   let replaced = 0;
   const bv = (node as any).boundVariables;
   if (!bv) return replaced;
@@ -20,6 +23,7 @@ function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>)
           try {
             (node as any).setBoundVariable(prop, i, keepVar);
             replaced++;
+            perVariable[item.id] = (perVariable[item.id] || 0) + 1;
           } catch {
             // Some properties may not support indexed setBoundVariable
           }
@@ -29,15 +33,11 @@ function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>)
       try {
         (node as any).setBoundVariable(prop, keepVar);
         replaced++;
+        const id = (binding as any).id;
+        perVariable[id] = (perVariable[id] || 0) + 1;
       } catch {
         // Skip unsupported properties
       }
-    }
-  }
-
-  if ("children" in node) {
-    for (const child of (node as ChildrenMixin).children) {
-      replaced += replaceBindings(child as SceneNode, keepId, mergeIds);
     }
   }
 
@@ -45,8 +45,6 @@ function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>)
 }
 
 export function executeMerge(keepId: string, mergeIds: string[]): MergeResult {
-  figma.skipInvisibleInstanceChildren = false;
-
   const keepVar = figma.variables.getVariableById(keepId);
   if (!keepVar) throw new Error("Keep variable not found");
 
@@ -60,13 +58,12 @@ export function executeMerge(keepId: string, mergeIds: string[]): MergeResult {
 
   const mergeSet = new Set(mergeIds);
   let replacedCount = 0;
+  const replacedPerVariable: Record<string, number> = {};
   const warnings: string[] = [];
 
-  for (const page of figma.root.children) {
-    for (const child of page.children) {
-      replacedCount += replaceBindings(child, keepId, mergeSet);
-    }
-  }
+  walkAllNodes((node) => {
+    replacedCount += replaceBindings(node, keepId, mergeSet, replacedPerVariable);
+  });
 
   let deletedCount = 0;
   for (const id of mergeIds) {
@@ -81,5 +78,5 @@ export function executeMerge(keepId: string, mergeIds: string[]): MergeResult {
     }
   }
 
-  return { replacedCount, deletedCount, warnings };
+  return { replacedCount, replacedPerVariable, deletedCount, warnings };
 }

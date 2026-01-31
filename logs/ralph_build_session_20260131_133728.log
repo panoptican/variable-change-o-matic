@@ -22,3 +22,13 @@
 [0;35m════════════════════ LOOP 1 ════════════════════[0m
 [0;34m[2026-01-31 13:37:28][0m Starting iteration 1
 
+
+[0;32m✓ Claude execution completed[0m
+[0;32m✓ Completion signal detected: <promise>DONE</promise>[0m
+[0;32m✓ Task completed successfully![0m
+
+[0;34mWaiting 2s before next iteration...[0m
+
+[0;35m════════════════════ LOOP 2 ════════════════════[0m
+[0;34m[2026-01-31 13:44:16][0m Starting iteration 2
+

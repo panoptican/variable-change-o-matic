@@ -1,0 +1,12 @@
+All 8 specs implemented, build passes, all changes committed. The plugin includes:
+
+- **Spec 001**: Project scaffold with TypeScript, esbuild, manifest.json, message passing
+- **Spec 002**: Variable data layer loading all Figma variables grouped by collection
+- **Spec 003**: Variable picker with search, single/multi-select, type filtering, color swatches
+- **Spec 004**: Scan engine traversing all pages/nodes for variable reference counts
+- **Spec 005**: Replace engine with type-compatibility checks, binding replacement, variable deletion
+- **Spec 006**: Single merge workflow (keep picker → merge picker → preview → execute → results)
+- **Spec 007**: Batch mode with queue, conflict validation, scan all, merge all with progress
+- **Spec 008**: Empty states, success banners, warnings, global error boundary
+
+<promise>DONE</promise>

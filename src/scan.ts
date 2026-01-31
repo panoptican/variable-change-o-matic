@@ -1,3 +1,5 @@
+import { walkAllNodes } from "./traverse";
+
 export type ReferenceCounts = Map<string, number>;
 
 function extractBindings(node: SceneNode, counts: ReferenceCounts) {
@@ -18,25 +20,12 @@ function extractBindings(node: SceneNode, counts: ReferenceCounts) {
   }
 }
 
-function walkNode(node: SceneNode, counts: ReferenceCounts) {
-  extractBindings(node, counts);
-  if ("children" in node) {
-    for (const child of (node as ChildrenMixin).children) {
-      walkNode(child as SceneNode, counts);
-    }
-  }
-}
-
 export function scanFile(): ReferenceCounts {
-  figma.skipInvisibleInstanceChildren = false;
-
   const counts: ReferenceCounts = new Map();
 
-  for (const page of figma.root.children) {
-    for (const child of page.children) {
-      walkNode(child, counts);
-    }
-  }
+  walkAllNodes((node) => {
+    extractBindings(node, counts);
+  });
 
   return counts;
 }
