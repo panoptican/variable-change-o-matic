@@ -48,7 +48,7 @@ figma.ui.onmessage = (msg: MessageToMain) => {
         const result = executeMerge(group.keepId, group.mergeIds);
         results.push({ keepId: group.keepId, ...result });
       } catch (e) {
-        results.push({ keepId: group.keepId, replacedCount: 0, deletedCount: 0, error: `${e}` });
+        results.push({ keepId: group.keepId, replacedCount: 0, deletedCount: 0, warnings: [], error: `${e}` });
       }
     }
     postToUI({ type: "batch-complete", results });

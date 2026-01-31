@@ -11,7 +11,7 @@ let isLoading = false;
 let keepVar: PluginVariable | null = null;
 let mergeVars: PluginVariable[] = [];
 let previewCounts: Record<string, number> | null = null;
-let singleResult: { replacedCount: number; deletedCount: number } | null = null;
+let singleResult: { replacedCount: number; deletedCount: number; warnings: string[] } | null = null;
 
 // Batch state
 interface BatchGroup {
@@ -38,6 +38,10 @@ function findVar(id: string): PluginVariable | undefined {
   }
 }
 
+function hasVariables(): boolean {
+  return collections.some((c) => c.variables.length > 0);
+}
+
 // ---- Conflict validation ----
 function validateBatch(): string | null {
   const keepIds = new Set<string>();
@@ -56,10 +60,36 @@ function validateBatch(): string | null {
 
 // ---- Render ----
 function render() {
+  try {
+    renderInner();
+  } catch (e) {
+    // Global error boundary
+    const app = document.getElementById("app")!;
+    app.innerHTML = "";
+    const err = document.createElement("div");
+    err.className = "error-boundary";
+    err.innerHTML = `<h3>Something went wrong</h3><p>${e}</p>`;
+    err.appendChild(makeBtn("Reload", "btn-reset", () => {
+      postToMain({ type: "refresh-variables" });
+    }));
+    app.appendChild(err);
+  }
+}
+
+function renderInner() {
   const app = document.getElementById("app")!;
   app.innerHTML = "";
   if (isLoading) app.classList.add("loading");
   else app.classList.remove("loading");
+
+  // Empty state
+  if (!hasVariables() && !singleResult && !batchResults) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = "<p>No variables found in this file.</p><p>Create some variables in Figma, then reopen this plugin.</p>";
+    app.appendChild(empty);
+    return;
+  }
 
   // Tab bar
   const tabs = document.createElement("div");
@@ -84,7 +114,6 @@ function renderSingle(app: HTMLElement) {
   const form = document.createElement("div");
   form.className = "merge-form";
 
-  // Keep picker
   form.appendChild(makeSection("Keep this variable",
     keepVar
       ? makeSelected(keepVar, () => { keepVar = null; mergeVars = []; previewCounts = null; render(); })
@@ -124,14 +153,24 @@ function renderSingle(app: HTMLElement) {
 }
 
 function renderSingleResults(app: HTMLElement) {
-  const div = document.createElement("div");
-  div.className = "merge-results";
-  div.innerHTML = `<h3>Merge Complete</h3><p>Replaced ${singleResult!.replacedCount} reference${singleResult!.replacedCount !== 1 ? "s" : ""}.</p><p>Deleted ${singleResult!.deletedCount} variable${singleResult!.deletedCount !== 1 ? "s" : ""}.</p>`;
-  div.appendChild(makeBtn("Start new merge", "btn-reset", () => {
+  const banner = document.createElement("div");
+  banner.className = "success-banner";
+  banner.innerHTML = `<h3>Merge Complete</h3><p>Replaced ${singleResult!.replacedCount} reference${singleResult!.replacedCount !== 1 ? "s" : ""}.</p><p>Deleted ${singleResult!.deletedCount} variable${singleResult!.deletedCount !== 1 ? "s" : ""}.</p>`;
+
+  if (singleResult!.warnings.length) {
+    for (const w of singleResult!.warnings) {
+      const warn = document.createElement("div");
+      warn.className = "warning-msg";
+      warn.textContent = w;
+      banner.appendChild(warn);
+    }
+  }
+
+  banner.appendChild(makeBtn("Start new merge", "btn-reset", () => {
     keepVar = null; mergeVars = []; previewCounts = null; singleResult = null; render();
     postToMain({ type: "refresh-variables" });
   }));
-  app.appendChild(div);
+  app.appendChild(banner);
 }
 
 // ---- Batch mode ----
@@ -141,7 +180,6 @@ function renderBatch(app: HTMLElement) {
   const form = document.createElement("div");
   form.className = "merge-form";
 
-  // Add group form
   form.appendChild(makeSection("Keep variable",
     batchKeep
       ? makeSelected(batchKeep, () => { batchKeep = null; batchMerges = []; render(); })
@@ -167,7 +205,6 @@ function renderBatch(app: HTMLElement) {
 
   app.appendChild(form);
 
-  // Batch table
   if (batchGroups.length) {
     const table = document.createElement("div");
     table.className = "batch-table";
@@ -182,7 +219,7 @@ function renderBatch(app: HTMLElement) {
       row.className = "batch-row";
       const info = document.createElement("div");
       info.className = "batch-row-info";
-      info.innerHTML = `<strong>${g.keep.name}</strong> <span class="batch-arrow">←</span> ${g.merges.map((m) => m.name).join(", ")}`;
+      info.innerHTML = `<strong>${g.keep.name}</strong> <span class="batch-arrow">&#8592;</span> ${g.merges.map((m) => m.name).join(", ")}`;
       if (g.counts) {
         const total = g.merges.reduce((n, m) => n + (g.counts![m.id] || 0), 0);
         info.innerHTML += ` <span class="batch-count">(${total} ref${total !== 1 ? "s" : ""})</span>`;
@@ -190,13 +227,12 @@ function renderBatch(app: HTMLElement) {
       row.appendChild(info);
       const removeBtn = document.createElement("button");
       removeBtn.className = "clear-btn";
-      removeBtn.textContent = "×";
+      removeBtn.textContent = "\u00d7";
       removeBtn.addEventListener("click", () => { batchGroups.splice(i, 1); batchScanned = false; render(); });
       row.appendChild(removeBtn);
       table.appendChild(row);
     }
 
-    // Conflict check
     const conflict = validateBatch();
     if (conflict) {
       const err = document.createElement("div");
@@ -208,11 +244,10 @@ function renderBatch(app: HTMLElement) {
     if (batchProgress) {
       const prog = document.createElement("div");
       prog.className = "batch-progress";
-      prog.textContent = `Executing group ${batchProgress.index + 1} of ${batchProgress.total}…`;
+      prog.textContent = `Executing group ${batchProgress.index + 1} of ${batchProgress.total}\u2026`;
       table.appendChild(prog);
     }
 
-    // Actions
     const actions = document.createElement("div");
     actions.className = "merge-actions";
     actions.appendChild(makeBtn("Scan all", "btn-preview", () => {
@@ -236,7 +271,7 @@ function renderBatch(app: HTMLElement) {
 
 function renderBatchResults(app: HTMLElement) {
   const div = document.createElement("div");
-  div.className = "merge-results";
+  div.className = "success-banner";
   div.innerHTML = "<h3>Batch Complete</h3>";
 
   let totalReplaced = 0, totalDeleted = 0;
@@ -245,13 +280,22 @@ function renderBatchResults(app: HTMLElement) {
     const name = v ? v.name : r.keepId;
     const p = document.createElement("p");
     if (r.error) {
-      p.innerHTML = `<strong>${name}</strong>: <span style="color:#e53935">${r.error}</span>`;
+      p.innerHTML = `<strong>${name}</strong>: <span class="error-text">${r.error}</span>`;
     } else {
       p.textContent = `${name}: ${r.replacedCount} replaced, ${r.deletedCount} deleted`;
       totalReplaced += r.replacedCount;
       totalDeleted += r.deletedCount;
     }
     div.appendChild(p);
+
+    if (r.warnings && r.warnings.length) {
+      for (const w of r.warnings) {
+        const warn = document.createElement("div");
+        warn.className = "warning-msg";
+        warn.textContent = w;
+        div.appendChild(warn);
+      }
+    }
   }
 
   const summary = document.createElement("p");
@@ -283,7 +327,7 @@ function makeSelected(v: PluginVariable, onClear: () => void): HTMLElement {
   sel.innerHTML = `<div class="var-info"><span class="var-name">${v.name}</span><span class="var-collection">${v.collectionName}</span></div>`;
   const btn = document.createElement("button");
   btn.className = "clear-btn";
-  btn.textContent = "×";
+  btn.textContent = "\u00d7";
   btn.addEventListener("click", onClear);
   sel.appendChild(btn);
   return sel;
@@ -300,7 +344,7 @@ function makePickerBtn(text: string, onClick: () => void): HTMLElement {
 function makeMergePickerBtn(keep: PluginVariable, existing: PluginVariable[], onSelect: (vars: PluginVariable[]) => void): HTMLElement {
   const excludeIds = new Set([keep.id, ...existing.map((v) => v.id)]);
   const filtered = collections.map((c) => ({ ...c, variables: c.variables.filter((v) => !excludeIds.has(v.id)) }));
-  return makePickerBtn(existing.length ? "+ Add more…" : "Select variables to merge…", () => {
+  return makePickerBtn(existing.length ? "+ Add more\u2026" : "Select variables to merge\u2026", () => {
     createPicker(document.body, { collections: filtered, mode: "multi", typeFilter: keep.resolvedType, onSelect, onClose: () => {} });
   });
 }
@@ -314,7 +358,7 @@ function makeChips(vars: PluginVariable[], onRemove: (id: string) => void): HTML
     chip.textContent = v.name;
     const btn = document.createElement("button");
     btn.className = "remove-chip";
-    btn.textContent = "×";
+    btn.textContent = "\u00d7";
     btn.addEventListener("click", () => onRemove(v.id));
     chip.appendChild(btn);
     chips.appendChild(chip);
@@ -361,7 +405,6 @@ window.onmessage = (event: MessageEvent) => {
     if (activeTab === "single") {
       previewCounts = msg.referenceCounts;
     } else {
-      // Distribute counts to batch groups
       for (const g of batchGroups) {
         g.counts = {};
         for (const m of g.merges) {
@@ -373,7 +416,7 @@ window.onmessage = (event: MessageEvent) => {
     isLoading = false;
     render();
   } else if (msg.type === "replace-complete") {
-    singleResult = { replacedCount: msg.replacedCount, deletedCount: msg.deletedCount };
+    singleResult = { replacedCount: msg.replacedCount, deletedCount: msg.deletedCount, warnings: msg.warnings };
     isLoading = false;
     render();
   } else if (msg.type === "batch-progress") {

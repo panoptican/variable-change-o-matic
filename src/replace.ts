@@ -1,6 +1,7 @@
 export interface MergeResult {
   replacedCount: number;
   deletedCount: number;
+  warnings: string[];
 }
 
 function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>): number {
@@ -16,7 +17,6 @@ function replaceBindings(node: SceneNode, keepId: string, mergeIds: Set<string>)
       for (let i = 0; i < binding.length; i++) {
         const item = binding[i];
         if (item && typeof item === "object" && "id" in item && mergeIds.has(item.id)) {
-          // Replace array binding (fills, strokes)
           try {
             (node as any).setBoundVariable(prop, i, keepVar);
             replaced++;
@@ -60,15 +60,14 @@ export function executeMerge(keepId: string, mergeIds: string[]): MergeResult {
 
   const mergeSet = new Set(mergeIds);
   let replacedCount = 0;
+  const warnings: string[] = [];
 
-  // Replace all bindings across all pages
   for (const page of figma.root.children) {
     for (const child of page.children) {
       replacedCount += replaceBindings(child, keepId, mergeSet);
     }
   }
 
-  // Delete merged variables
   let deletedCount = 0;
   for (const id of mergeIds) {
     const v = figma.variables.getVariableById(id);
@@ -76,11 +75,11 @@ export function executeMerge(keepId: string, mergeIds: string[]): MergeResult {
       try {
         v.remove();
         deletedCount++;
-      } catch {
-        // Variable may still be in use somewhere we couldn't replace
+      } catch (e) {
+        warnings.push(`Could not delete "${v.name}": ${e}. It may be referenced by a style.`);
       }
     }
   }
 
-  return { replacedCount, deletedCount };
+  return { replacedCount, deletedCount, warnings };
 }
