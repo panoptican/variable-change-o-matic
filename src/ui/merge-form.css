@@ -1,0 +1,180 @@
+.merge-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.merge-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.merge-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--figma-color-text-secondary, #666);
+}
+
+.merge-select-btn {
+  padding: 6px 10px;
+  border: 1px dashed var(--figma-color-border, #ccc);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--figma-color-text-secondary, #888);
+  text-align: left;
+}
+
+.merge-select-btn:hover {
+  border-color: var(--figma-color-bg-brand, #0d99ff);
+  color: var(--figma-color-text, #333);
+}
+
+.merge-selected {
+  padding: 6px 10px;
+  border: 1px solid var(--figma-color-border, #ddd);
+  border-radius: 6px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.merge-selected .var-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.merge-selected .var-name {
+  font-weight: 500;
+}
+
+.merge-selected .var-collection {
+  font-size: 10px;
+  color: var(--figma-color-text-secondary, #888);
+}
+
+.merge-selected .clear-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--figma-color-text-secondary, #888);
+  padding: 0 4px;
+}
+
+.merge-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.merge-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: var(--figma-color-bg-secondary, #f0f0f0);
+  font-size: 11px;
+}
+
+.merge-chip .remove-chip {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--figma-color-text-secondary, #888);
+  padding: 0;
+  line-height: 1;
+}
+
+.merge-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: var(--figma-color-bg-secondary, #f8f8f8);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.merge-preview-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.merge-preview-total {
+  font-weight: 600;
+  border-top: 1px solid var(--figma-color-border, #ddd);
+  padding-top: 4px;
+  margin-top: 2px;
+}
+
+.merge-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-preview {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid var(--figma-color-border, #ddd);
+  border-radius: 6px;
+  background: var(--figma-color-bg, #fff);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.btn-merge {
+  flex: 1;
+  padding: 8px;
+  border: none;
+  border-radius: 6px;
+  background: #e53935;
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.btn-merge:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-reset {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--figma-color-border, #ddd);
+  border-radius: 6px;
+  background: var(--figma-color-bg, #fff);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.merge-results {
+  text-align: center;
+  padding: 16px;
+}
+
+.merge-results h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.merge-results p {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--figma-color-text-secondary, #666);
+}
+
+.loading {
+  opacity: 0.5;
+  pointer-events: none;
+}

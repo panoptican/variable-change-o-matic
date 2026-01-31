@@ -1,5 +1,7 @@
 # 006: Single Merge Workflow
 
+## Status: COMPLETE
+
 ## Description
 
 The end-to-end UI flow for performing a single merge operation: pick a keep variable, pick one or more merge variables, preview reference counts, confirm, execute, and see results. This is the primary and simplest workflow in the plugin.
