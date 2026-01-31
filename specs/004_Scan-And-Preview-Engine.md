@@ -1,5 +1,7 @@
 # 004: Scan & Preview Engine
 
+## Status: COMPLETE
+
 ## Description
 
 The engine that traverses every page and layer in the current Figma file, identifies all variable bindings, and returns a count of how many layers/properties reference a given set of variables. This powers the preview step that shows users what will change before they execute a merge.

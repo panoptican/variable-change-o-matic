@@ -1,5 +1,7 @@
 # 005: Bulk Replace & Auto-Delete Engine
 
+## Status: COMPLETE
+
 ## Description
 
 The core engine that performs the actual variable replacement. Given a keep variable and one or more merge variables, it traverses the entire file, rebinds every reference from a merge variable to the keep variable, and then deletes the merge variables. This engine is used by both single merge and batch mode.

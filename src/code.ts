@@ -1,5 +1,7 @@
 import type { MessageToMain, MessageToUI } from "./messages";
 import { loadVariables } from "./load-variables";
+import { scanFile } from "./scan";
+import { executeMerge } from "./replace";
 
 figma.showUI(__html__, { width: 320, height: 480 });
 
@@ -15,13 +17,30 @@ function sendVariables() {
 
 figma.ui.onmessage = (msg: MessageToMain) => {
   if (msg.type === "ping") {
-    console.log("[main] Received ping from UI, sending pong");
     postToUI({ type: "pong" });
   } else if (msg.type === "refresh-variables") {
     sendVariables();
+  } else if (msg.type === "scan-references") {
+    try {
+      const counts = scanFile();
+      const filtered: Record<string, number> = {};
+      for (const id of msg.variableIds) {
+        filtered[id] = counts.get(id) || 0;
+      }
+      postToUI({ type: "scan-complete", referenceCounts: filtered });
+    } catch (e) {
+      postToUI({ type: "error", message: `Scan failed: ${e}` });
+    }
+  } else if (msg.type === "execute-merge") {
+    try {
+      const result = executeMerge(msg.keepId, msg.mergeIds);
+      postToUI({ type: "replace-complete", ...result });
+      sendVariables();
+    } catch (e) {
+      postToUI({ type: "error", message: `Merge failed: ${e}` });
+    }
   }
 };
 
-// Send variables on startup
 sendVariables();
 console.log("[main] Plugin started");
