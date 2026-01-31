@@ -1,0 +1,119 @@
+.picker-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.picker-panel {
+  background: var(--figma-color-bg, #fff);
+  border-radius: 8px;
+  width: 280px;
+  max-height: 400px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+}
+
+.picker-search {
+  margin: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--figma-color-border, #ddd);
+  border-radius: 4px;
+  font-size: 12px;
+  outline: none;
+  background: var(--figma-color-bg, #fff);
+  color: var(--figma-color-text, #333);
+}
+
+.picker-search:focus {
+  border-color: var(--figma-color-bg-brand, #0d99ff);
+}
+
+.picker-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 4px 4px;
+}
+
+.picker-collection-header {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--figma-color-text-secondary, #888);
+  padding: 8px 8px 4px;
+}
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.picker-row:hover {
+  background: var(--figma-color-bg-hover, #f0f0f0);
+}
+
+.picker-row.selected {
+  background: var(--figma-color-bg-selected, #e8f0fe);
+}
+
+.picker-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  flex-shrink: 0;
+}
+
+.picker-type-badge {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--figma-color-bg-secondary, #eee);
+  color: var(--figma-color-text-secondary, #666);
+  flex-shrink: 0;
+}
+
+.picker-var-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-done {
+  margin: 8px;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+  background: var(--figma-color-bg-brand, #0d99ff);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.picker-done:hover {
+  opacity: 0.9;
+}
+
+.picker-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--figma-color-text-secondary, #888);
+  font-size: 12px;
+}
+
+.picker-row input[type="checkbox"] {
+  margin: 0;
+  flex-shrink: 0;
+}

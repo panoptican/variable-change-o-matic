@@ -1,5 +1,7 @@
 # 003: Variable Picker UI Component
 
+## Status: COMPLETE
+
 ## Description
 
 A reusable UI component that lets users browse, search, and select variables from the current file. Used in both single merge and batch mode workflows — once for picking the "keep" variable and once (with multi-select) for picking "merge" variables.

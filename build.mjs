@@ -29,9 +29,21 @@ async function build() {
   const uiResult = await esbuild.build(uiConfig);
   const uiScript = uiResult.outputFiles[0].text;
 
+  // Collect all CSS files from src/ui/
+  let css = "";
+  const cssDir = "src/ui";
+  if (fs.existsSync(cssDir)) {
+    for (const f of fs.readdirSync(cssDir)) {
+      if (f.endsWith(".css")) css += fs.readFileSync(`${cssDir}/${f}`, "utf8") + "\n";
+    }
+  }
+
   const html = fs.readFileSync("src/ui.html", "utf8");
   fs.mkdirSync("dist", { recursive: true });
-  fs.writeFileSync("dist/ui.html", html.replace("UI_SCRIPT_PLACEHOLDER", uiScript));
+  fs.writeFileSync(
+    "dist/ui.html",
+    html.replace("UI_CSS_PLACEHOLDER", css).replace("UI_SCRIPT_PLACEHOLDER", uiScript)
+  );
 
   console.log("Build complete");
 }
