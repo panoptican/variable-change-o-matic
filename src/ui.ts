@@ -1,7 +1,18 @@
 import type { MessageToMain, MessageToUI } from "./messages";
+import type { PluginCollection } from "./types";
+
+let collections: PluginCollection[] = [];
 
 function postToMain(msg: MessageToMain) {
   parent.postMessage({ pluginMessage: msg }, "*");
+}
+
+export function getCollections(): PluginCollection[] {
+  return collections;
+}
+
+export function refreshVariables() {
+  postToMain({ type: "refresh-variables" });
 }
 
 window.onmessage = (event: MessageEvent) => {
@@ -10,6 +21,10 @@ window.onmessage = (event: MessageEvent) => {
 
   if (msg.type === "pong") {
     console.log("[ui] Received pong from main thread");
+  } else if (msg.type === "variables-loaded") {
+    collections = msg.collections;
+    const total = collections.reduce((n, c) => n + c.variables.length, 0);
+    console.log(`[ui] Received ${total} variables from ${collections.length} collections`);
   }
 };
 

@@ -1,5 +1,7 @@
 # 002: Variable Data Layer
 
+## Status: COMPLETE
+
 ## Description
 
 Build the data layer that reads all variables and variable collections from the current Figma file, models them in a typed data structure, and sends them to the UI. This is the foundation that all pickers, scanners, and replace logic depend on.
