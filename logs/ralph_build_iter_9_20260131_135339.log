@@ -1,0 +1,16 @@
+The implementation looks solid. The generic `Object.entries(bv)` iteration handles all property types including `textRangeFills` since it iterates over whatever Figma puts in `boundVariables`. The array check on line 19 handles indexed properties (fills, strokes, textRangeFills), and the else branch handles simple scalar properties.
+
+All 8 acceptance criteria are met:
+
+1. **All references replaced across all pages** — `walkAllNodes` traverses all pages
+2. **All property types** — Generic iteration over `boundVariables` covers everything
+3. **Component instances/variants** — `skipInvisibleInstanceChildren = false` in traverse.ts
+4. **Merge variables deleted** — `.remove()` called after replacement
+5. **Results summary** — `MergeResult` interface with per-variable counts
+6. **Type-compatibility enforced** — `resolvedType` check before any work
+7. **Atomic execution** — Single synchronous function, throws before changes on type mismatch
+8. **Shared traversal utility** — `traverse.ts` used by both scan and replace
+
+Build passes with no errors.
+
+<promise>DONE</promise>

@@ -1,0 +1,13 @@
+All 8 numbered specs are complete. Re-verification of spec 005 (Bulk Replace & Auto-Delete Engine) confirms all 7 acceptance criteria are fully implemented:
+
+1. All references replaced across all pages via shared `walkAllNodes` traversal
+2. All property types handled generically (fills, strokes, spacing, corner radius, etc.)
+3. Component instances and variants traversed
+4. Merge variables deleted after replacement with edge-case warning handling
+5. Full results summary returned (per-variable counts, total, deletions, warnings)
+6. Type-compatibility enforced before execution
+7. Shared traversal utility in `traverse.ts` used by both scan and replace engines
+
+Build passes clean with no errors.
+
+<promise>DONE</promise>

@@ -1,0 +1,14 @@
+## Re-Verification Summary
+
+**Spec verified:** 005 — Bulk Replace & Auto-Delete Engine
+
+**Critical bug found and fixed:** `src/replace.ts:24` used a non-existent 3-parameter `setBoundVariable(prop, index, variable)` call for array properties (fills, strokes, effects, layoutGrids). This caused all fill/stroke variable replacements to **silently fail** — caught by the try/catch and skipped.
+
+**Fix:** 
+- **Fills/strokes:** Use `figma.variables.setBoundVariableForPaint(paint, "color", keepVar)` to produce a new paint, then reassign the fills/strokes array
+- **Effects:** Iterate each effect's own `boundVariables` to find the bound field, use `setBoundVariableForEffect()`
+- **Layout grids:** Same pattern with `setBoundVariableForLayoutGrid()`
+
+Build passes. Committed as `0532338`.
+
+<promise>DONE</promise>

@@ -1,0 +1,8 @@
+Re-verification of spec 005 found and fixed two gaps:
+
+1. **Shared traversal utility** — `scan.ts` and `replace.ts` had duplicated node traversal code. Extracted `walkAllNodes` into `src/traverse.ts` and updated both modules to use it.
+2. **Per-variable replacement counts** — `MergeResult` only returned a total count. Added `replacedPerVariable: Record<string, number>` field tracking replacements per merge variable ID.
+
+All acceptance criteria now met. Build passes. Changes committed.
+
+<promise>DONE</promise>

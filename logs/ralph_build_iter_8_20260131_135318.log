@@ -1,0 +1,20 @@
+**Re-Verification Complete: Spec 007 (Batch Mode)**
+
+All 10 acceptance criteria are implemented and the build compiles cleanly:
+
+| # | Criterion | Status |
+|---|-----------|--------|
+| 1 | Mode toggle (Single/Batch tabs) | Verified |
+| 2 | Add multiple merge groups | Verified |
+| 3 | Table shows keep, merges, ref count | Verified |
+| 4 | Remove individual groups | Verified |
+| 5 | "Scan all" populates counts | Verified |
+| 6 | Conflict: keep vs merge clash | Verified |
+| 7 | Conflict: duplicate merge targets | Verified |
+| 8 | "Merge all" with per-group results | Verified |
+| 9 | Batch state persists across tab switches | Verified (in-memory, appropriate for Figma plugin) |
+| 10 | Reset with "Start new batch" | Verified |
+
+All specs are complete and quality-verified.
+
+<promise>DONE</promise>

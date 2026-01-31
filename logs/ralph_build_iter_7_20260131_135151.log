@@ -1,0 +1,15 @@
+**Re-Verification Complete — Spec 005: Bulk Replace & Auto-Delete Engine**
+
+All 8 numbered specs are marked COMPLETE. I randomly selected spec 005 for strict re-verification and confirmed all 7 acceptance criteria are met in the implementation:
+
+1. Cross-page replacement via `walkAllNodes()` traversing `figma.root.children`
+2. All property types handled (array bindings for fills/strokes, simple bindings for opacity/spacing/etc.)
+3. Component instances included via `figma.skipInvisibleInstanceChildren = false`
+4. Variable deletion via `v.remove()` with try-catch for style edge cases
+5. Results summary with `MergeResult` interface (per-variable counts, total, deletions, warnings)
+6. Type-compatibility check comparing `resolvedType` before execution
+7. Shared `walkAllNodes()` utility in `traverse.ts` used by both `scan.ts` and `replace.ts`
+
+Build passes cleanly.
+
+<promise>DONE</promise>

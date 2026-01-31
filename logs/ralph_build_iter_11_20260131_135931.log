@@ -1,0 +1,10 @@
+All acceptance criteria for spec 005 are verified and passing. The implementation is solid:
+
+- Shared `walkAllNodes` traversal utility in `src/traverse.ts` used by both scan and replace
+- `executeMerge()` handles all property types (simple + indexed arrays), type-compatibility checks, variable deletion with paint style edge case handling
+- Results summary with per-variable replacement counts
+- Atomic execution per merge group
+
+All specs are complete and verified.
+
+<promise>DONE</promise>

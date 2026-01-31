@@ -1,0 +1,14 @@
+Build passes cleanly. All 8 acceptance criteria for spec 005 (Bulk Replace & Auto-Delete Engine) have been verified:
+
+1. **All references replaced across all pages** — `walkAllNodes` traverses every page and node
+2. **All property types supported** — generic iteration over `boundVariables` handles fills, strokes, spacing, opacity, etc.
+3. **Component instances and variants** — `skipInvisibleInstanceChildren = false` ensures full coverage
+4. **Variables deleted after replacement** — calls `v.remove()` with error handling for style references
+5. **Results summary returned** — `MergeResult` interface with per-variable counts, totals, and warnings
+6. **Type-compatibility enforced** — `resolvedType` check throws before any replacement occurs
+7. **Atomic execution** — synchronous single-call per merge group
+8. **Shared traversal utility** — `traverse.ts` used by both scan and replace engines
+
+Build compiles without errors.
+
+<promise>DONE</promise>

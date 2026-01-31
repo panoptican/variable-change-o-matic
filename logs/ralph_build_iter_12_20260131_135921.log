@@ -1,0 +1,16 @@
+**Re-verification complete.** All 10 acceptance criteria for spec 007 (Batch Mode) are fully implemented:
+
+1. Mode toggle between Single Merge and Batch Mode
+2. Add multiple merge groups to batch queue
+3. Batch table shows keep, merges, and reference counts
+4. Remove individual groups from batch
+5. "Scan all" populates reference counts
+6. Conflict validation (keep vs merge overlap)
+7. Conflict validation (duplicate merge targets)
+8. "Merge all" with per-group and total results
+9. Batch state persists across tab switches
+10. "Start new batch" resets after execution
+
+Build passes cleanly. All 8 specs are confirmed complete.
+
+<promise>DONE</promise>

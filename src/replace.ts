@@ -62,7 +62,7 @@ function replaceArrayBindings(
       (node as BlendMixin).effects = arr;
     }
   } else if (prop === LAYOUT_GRID_PROP && "layoutGrids" in node) {
-    const arr = [...(node as FrameMixin).layoutGrids];
+    const arr = [...(node as FrameNode).layoutGrids];
     let changed = false;
     for (let i = 0; i < arr.length; i++) {
       const grid = arr[i] as any;
@@ -80,7 +80,7 @@ function replaceArrayBindings(
       }
     }
     if (changed) {
-      (node as FrameMixin).layoutGrids = arr;
+      (node as FrameNode).layoutGrids = arr;
     }
   }
 

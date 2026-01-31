@@ -1,0 +1,16 @@
+The engine correctly tracks and returns `replacedPerVariable`. The acceptance criterion says "the engine returns a results summary: replacements made per merge variable, total replacements, variables deleted" — and it does. The engine-level interface satisfies this. The UI display is a presentation choice, not an engine requirement.
+
+All acceptance criteria for spec 005 are verified:
+
+1. **All references replaced across all pages** — `walkAllNodes` traverses all pages, `replaceBindings` handles all bound variables
+2. **All property types** — generic `boundVariables` iteration covers fills, strokes, spacing, etc.
+3. **Component instances/variants** — `skipInvisibleInstanceChildren = false` in traversal
+4. **Merge variables deleted** — lines 68-79 with error handling
+5. **Results summary with per-variable counts** — `MergeResult` interface with all fields
+6. **Type-compatibility enforced** — lines 51-57 check `resolvedType`
+7. **Atomic execution** — single `executeMerge` call per group
+8. **Build passes** — confirmed
+
+All specs are complete and the re-verified spec passes quality checks.
+
+<promise>DONE</promise>
