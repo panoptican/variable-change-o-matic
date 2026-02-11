@@ -1,33 +1,52 @@
-import { walkAllNodes } from "./traverse";
+import { walkAllNodes, type ProgressCallback } from "./traverse";
+import { hasBoundVariables, isBoundVariableAlias, isPaintWithBoundVariables } from "./type-guards";
 
 export type ReferenceCounts = Map<string, number>;
 
-function extractBindings(node: SceneNode, counts: ReferenceCounts) {
-  const bv = (node as any).boundVariables;
-  if (!bv) return;
+export interface ScanResult {
+  nodeBindings: ReferenceCounts;
+  variableAliases: ReferenceCounts;
+}
 
-  for (const [_prop, binding] of Object.entries(bv)) {
+function extractBindings(
+  node: SceneNode, 
+  nodeCounts: ReferenceCounts
+) {
+  if (!hasBoundVariables(node)) return;
+
+  for (const [_prop, binding] of Object.entries(node.boundVariables)) {
     if (Array.isArray(binding)) {
-      // Array properties like fills, strokes — each item may have a binding
       for (const item of binding) {
-        if (item && typeof item === "object" && "id" in item) {
-          counts.set(item.id, (counts.get(item.id) || 0) + 1);
+        if (isBoundVariableAlias(item)) {
+          nodeCounts.set(item.id, (nodeCounts.get(item.id) || 0) + 1);
         }
       }
-    } else if (binding && typeof binding === "object" && "id" in binding) {
-      counts.set((binding as any).id, (counts.get((binding as any).id) || 0) + 1);
+    } else if (isBoundVariableAlias(binding)) {
+      nodeCounts.set(binding.id, (nodeCounts.get(binding.id) || 0) + 1);
     }
   }
 }
 
-export function scanFile(): ReferenceCounts {
-  const counts: ReferenceCounts = new Map();
+export async function scanFile(onProgress?: ProgressCallback): Promise<ScanResult> {
+  const nodeBindings: ReferenceCounts = new Map();
+  const variableAliases: ReferenceCounts = new Map();
 
-  walkAllNodes((node) => {
-    extractBindings(node, counts);
-  });
+  await walkAllNodes((node) => {
+    extractBindings(node, nodeBindings);
+  }, onProgress);
 
-  return counts;
+  const allVariables = figma.variables.getLocalVariables();
+  for (const variable of allVariables) {
+    for (const modeId of Object.keys(variable.valuesByMode)) {
+      const value = variable.valuesByMode[modeId];
+      if (typeof value === "object" && value !== null && "type" in value && (value as any).type === "VARIABLE_ALIAS") {
+        const targetId = (value as any).id;
+        variableAliases.set(targetId, (variableAliases.get(targetId) || 0) + 1);
+      }
+    }
+  }
+
+  return { nodeBindings, variableAliases };
 }
 
 export function referenceCountsToRecord(counts: ReferenceCounts): Record<string, number> {

@@ -9,7 +9,7 @@ const codeConfig = {
   bundle: true,
   outfile: "dist/code.js",
   sourcemap: "inline",
-  target: "es2020",
+  target: "es2017",
   format: "iife",
 };
 
@@ -19,7 +19,7 @@ const uiConfig = {
   bundle: true,
   write: false,
   sourcemap: "inline",
-  target: "es2020",
+  target: "es2017",
   format: "iife",
 };
 

@@ -84,7 +84,33 @@
   flex-shrink: 0;
 }
 
+.picker-var-name-container {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .picker-var-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.picker-var-value {
+  font-size: 10px;
+  color: var(--figma-color-text-secondary, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-var-alias {
+  font-size: 10px;
+  color: var(--figma-color-text-tertiary, #aaa);
+  font-style: italic;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -2,11 +2,43 @@ import type { PluginCollection, PluginVariable, PluginVariableValue, VariableRes
 
 function serializeValue(value: VariableValue): unknown {
   if (typeof value === "object" && value !== null && "type" in value) {
-    // VariableAlias — keep as reference info
     return { alias: true, id: (value as VariableAlias).id };
   }
-  // Primitives and RGBA objects pass through
   return value;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (n: number) => {
+    const hex = Math.round(n * 255).toString(16);
+    return hex.length === 1 ? "0" + hex : hex;
+  };
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function computeResolvedValue(value: unknown): { resolvedValue: string | null; colorHex: string | null } {
+  if (typeof value === "object" && value !== null && "alias" in value) {
+    return { resolvedValue: null, colorHex: null };
+  }
+  
+  if (typeof value === "object" && value !== null && "r" in value && "g" in value && "b" in value) {
+    const rgb = value as RGBA;
+    const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+    return { resolvedValue: hex, colorHex: hex };
+  }
+  
+  if (typeof value === "number") {
+    return { resolvedValue: value.toString(), colorHex: null };
+  }
+  
+  if (typeof value === "string") {
+    return { resolvedValue: value, colorHex: null };
+  }
+  
+  if (typeof value === "boolean") {
+    return { resolvedValue: value.toString(), colorHex: null };
+  }
+  
+  return { resolvedValue: null, colorHex: null };
 }
 
 export function loadVariables(): PluginCollection[] {
@@ -34,6 +66,9 @@ export function loadVariables(): PluginCollection[] {
       value: serializeValue(v.valuesByMode[mode.modeId]),
     }));
 
+    const firstModeValue = col.modes.length > 0 ? v.valuesByMode[col.modes[0].modeId] : undefined;
+    const { resolvedValue, colorHex } = firstModeValue ? computeResolvedValue(firstModeValue) : { resolvedValue: null, colorHex: null };
+
     const pv: PluginVariable = {
       id: v.id,
       name: v.name,
@@ -41,6 +76,8 @@ export function loadVariables(): PluginCollection[] {
       collectionId: col.id,
       collectionName: col.name,
       values,
+      resolvedValue,
+      colorHex,
     };
 
     col.variables.push(pv);

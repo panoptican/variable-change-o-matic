@@ -13,6 +13,8 @@ export interface PluginVariable {
   collectionId: string;
   collectionName: string;
   values: PluginVariableValue[];
+  resolvedValue: string | null;
+  colorHex: string | null;
 }
 
 export interface PluginCollection {

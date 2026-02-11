@@ -20,11 +20,14 @@ function typeLabel(t: VariableResolvedType): string {
   return t.charAt(0) + t.slice(1).toLowerCase();
 }
 
+function isVariableAlias(value: unknown): boolean {
+  return typeof value === "object" && value !== null && "alias" in value && (value as any).alias === true;
+}
+
 export function createPicker(container: HTMLElement, options: PickerOptions): { destroy: () => void } {
   const { collections, mode, typeFilter, onSelect, onClose } = options;
   const selected = new Set<string>();
 
-  // Filter variables by type
   const filtered = collections
     .map((col) => ({
       ...col,
@@ -32,26 +35,22 @@ export function createPicker(container: HTMLElement, options: PickerOptions): { 
     }))
     .filter((col) => col.variables.length > 0);
 
-  // Build DOM
   const overlay = document.createElement("div");
   overlay.className = "picker-overlay";
 
   const panel = document.createElement("div");
   panel.className = "picker-panel";
 
-  // Search input
   const searchInput = document.createElement("input");
   searchInput.type = "text";
   searchInput.placeholder = "Search variables…";
   searchInput.className = "picker-search";
   panel.appendChild(searchInput);
 
-  // List container
   const list = document.createElement("div");
   list.className = "picker-list";
   panel.appendChild(list);
 
-  // Done button (multi-select only)
   let doneBtn: HTMLButtonElement | null = null;
   if (mode === "multi") {
     doneBtn = document.createElement("button");
@@ -65,7 +64,6 @@ export function createPicker(container: HTMLElement, options: PickerOptions): { 
     panel.appendChild(doneBtn);
   }
 
-  // Empty state
   const emptyEl = document.createElement("div");
   emptyEl.className = "picker-empty";
   emptyEl.textContent = "No variables found";
@@ -102,11 +100,10 @@ export function createPicker(container: HTMLElement, options: PickerOptions): { 
           row.appendChild(cb);
         }
 
-        // Type indicator
-        if (v.resolvedType === "COLOR" && v.values.length > 0) {
+        if (v.resolvedType === "COLOR" && v.colorHex) {
           const swatch = document.createElement("span");
           swatch.className = "picker-swatch";
-          swatch.style.backgroundColor = rgbaToCSS(v.values[0].value);
+          swatch.style.backgroundColor = v.colorHex;
           row.appendChild(swatch);
         } else {
           const badge = document.createElement("span");
@@ -115,15 +112,59 @@ export function createPicker(container: HTMLElement, options: PickerOptions): { 
           row.appendChild(badge);
         }
 
+        const nameContainer = document.createElement("div");
+        nameContainer.className = "picker-var-name-container";
+
         const name = document.createElement("span");
         name.className = "picker-var-name";
         name.textContent = v.name;
-        row.appendChild(name);
+        nameContainer.appendChild(name);
+
+        const firstValue = v.values.length > 0 ? v.values[0].value : null;
+        const isAlias = firstValue && isVariableAlias(firstValue);
+
+        if (isAlias) {
+          const aliasIndicator = document.createElement("span");
+          aliasIndicator.className = "picker-var-alias";
+          aliasIndicator.textContent = "→ alias";
+          nameContainer.appendChild(aliasIndicator);
+        } else if (v.resolvedValue) {
+          const valueEl = document.createElement("span");
+          valueEl.className = "picker-var-value";
+          
+          if (v.resolvedType === "COLOR" && v.colorHex) {
+            valueEl.textContent = v.colorHex;
+          } else if (v.resolvedType === "FLOAT") {
+            const numValue = parseFloat(v.resolvedValue);
+            valueEl.textContent = Number.isInteger(numValue) ? numValue.toString() : numValue.toFixed(2);
+          } else if (v.resolvedType === "STRING") {
+            valueEl.textContent = `"${v.resolvedValue}"`;
+          } else if (v.resolvedType === "BOOLEAN") {
+            valueEl.textContent = v.resolvedValue;
+          } else {
+            valueEl.textContent = v.resolvedValue;
+          }
+          
+          nameContainer.appendChild(valueEl);
+        }
+
+        row.appendChild(nameContainer);
 
         if (mode === "single") {
           row.addEventListener("click", () => {
             onSelect([v]);
             destroy();
+          });
+        } else {
+          row.addEventListener("click", (e) => {
+            if ((e.target as HTMLElement).tagName === "INPUT") return;
+            const cb = row.querySelector("input[type=checkbox]") as HTMLInputElement;
+            if (cb) {
+              cb.checked = !cb.checked;
+              if (cb.checked) selected.add(v.id);
+              else selected.delete(v.id);
+              row.classList.toggle("selected", cb.checked);
+            }
           });
         }
 
