@@ -1,0 +1,16 @@
+The code looks correct. Regarding "text fills" — in Figma's Plugin API, text node fills are accessed via the same `fills` property as any other node, so `PAINT_PROPS` covering "fills" handles text fills too. The `boundVariables` on a TextNode would expose fills the same way.
+
+All 8 acceptance criteria are met:
+
+1. **All pages traversed** — `walkAllNodes` iterates `figma.root.children` (all pages)
+2. **All property types** — fills, strokes, effects, layout grids via array handlers; all simple properties (spacing, corner radius, width, height, opacity, visibility, etc.) via `setBoundVariable`; text fills covered by fills handler
+3. **Component instances** — `skipInvisibleInstanceChildren = false` in traversal
+4. **Auto-delete** — `v.remove()` with error handling
+5. **Results summary** — `MergeResult` with `replacedCount`, `replacedPerVariable`, `deletedCount`, `warnings`
+6. **Type-compatibility** — Pre-check at lines 120-126
+7. **Atomic execution** — Single function, all replacements then all deletions
+8. **Shared traversal** — `walkAllNodes` in `traverse.ts` used by both scan and replace
+
+Build compiles cleanly. All acceptance criteria for spec 005 are verified.
+
+<promise>DONE</promise>

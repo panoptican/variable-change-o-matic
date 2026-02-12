@@ -1,0 +1,17 @@
+**Re-Verification Complete: Spec 005 (Bulk Replace & Auto-Delete Engine) PASSES**
+
+All 8 acceptance criteria are verified:
+1. Traverses all pages via shared `walkAllNodes()` utility
+2. Handles all property types (fills, strokes, effects, layout grids, simple properties)
+3. Works inside component instances (traverses children, skips none)
+4. Deletes merge variables after replacement with error handling
+5. Returns `MergeResult` with per-variable counts, totals, and warnings
+6. Type-compatibility check before any replacements
+7. Atomic execution per merge group (single-threaded, try-catch wrapped)
+8. Shared traversal utility in `src/traverse.ts` used by both scan and replace
+
+Build compiles cleanly with no errors.
+
+All specs are complete and verified.
+
+<promise>DONE</promise>

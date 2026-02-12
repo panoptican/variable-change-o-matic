@@ -1,0 +1,14 @@
+Re-verification of spec 005 passes. All acceptance criteria are met:
+
+- Shared traversal utility (`traverse.ts`) used by both scan and replace engines
+- All property types handled (fills, strokes, effects, layout grids, simple properties)
+- Component instances traversed (`skipInvisibleInstanceChildren = false`)
+- Merge variables deleted after replacement
+- Per-variable replacement counts returned in results summary
+- Type-compatibility enforced before execution
+- All pages traversed
+- Build compiles cleanly
+
+Quality confirmed.
+
+<promise>DONE</promise>

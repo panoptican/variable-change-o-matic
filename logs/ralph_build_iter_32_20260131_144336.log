@@ -1,0 +1,11 @@
+All 8 specs are complete. Re-verification of spec 005 (Bulk Replace & Auto-Delete Engine) confirms all acceptance criteria are implemented:
+
+- All pages traversed via shared `walkAllNodes()` utility
+- All property types covered (fills, strokes, effects, layout grids, simple properties)
+- Component instances included (`skipInvisibleInstanceChildren = false`)
+- Variables deleted post-replacement with graceful error handling
+- Results summary with per-variable breakdown returned
+- Type-compatibility enforced before any replacements
+- Build passes cleanly
+
+<promise>DONE</promise>

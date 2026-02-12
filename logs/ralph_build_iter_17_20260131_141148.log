@@ -1,0 +1,14 @@
+All 8 acceptance criteria for spec 005 are verified:
+
+1. **All references replaced across all pages** - `walkAllNodes()` traverses every page recursively
+2. **All property types supported** - fills, strokes, effects, layout grids (via specialized Figma APIs), plus simple properties
+3. **Component instances/variants** - `skipInvisibleInstanceChildren = false` ensures full traversal
+4. **Merge variables deleted** - `.remove()` called with error handling for style references
+5. **Results summary returned** - `MergeResult` includes `replacedCount`, `replacedPerVariable`, `deletedCount`, `warnings`
+6. **Type-compatibility enforced** - `resolvedType` check before any mutations
+7. **Atomic execution** - each `executeMerge()` is a complete transaction
+8. **Shared traversal utility** - `traverse.ts` used by both scan and replace engines
+
+Build compiles successfully.
+
+<promise>DONE</promise>

@@ -1,0 +1,15 @@
+Build passes. All 7 acceptance criteria for spec 005 are verified:
+
+1. Cross-page replacement via shared `walkAllNodes()` - verified
+2. All property types (fills, strokes, effects, layout grids, generic props) - verified
+3. Component instances/variants traversed (`skipInvisibleInstanceChildren = false`) - verified
+4. Merge variables deleted after replacement with error handling - verified
+5. Results summary with per-variable counts, total, deletions, warnings - verified
+6. Type-compatibility enforced before execution - verified
+7. Shared `traverse.ts` utility used by both scan and replace - verified
+
+Build compiles successfully with no errors.
+
+All specs are complete and quality-verified.
+
+<promise>DONE</promise>
