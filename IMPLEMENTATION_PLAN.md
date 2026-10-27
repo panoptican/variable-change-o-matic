@@ -1,35 +1,12 @@
-# Implementation Plan
+# Implementation state
 
-> Auto-generated breakdown of specs into tasks.
-> Delete this file to return to working directly from specs.
+Reconciled on 2026-10-16 from source and local verification. The previous generated checklist described an unbuilt scaffold and batch work that already existed or had been removed. Use [the merge-safety record](specs/merge-safety-verification.md) for the current contract, test commands, native evidence, and remaining gaps.
 
-## Priority Tasks
+- Project/build/manifest, variable loading, pickers, previews, single merge, confirmation, values, progress messages, refresh, and result UI already exist (specs 001–008, 014, 017–019). Existing UI is not a claim that every historical acceptance criterion is verified.
+- Specs 009–013: merge safety implementation and failure-injection tests are in place. Native verification is recorded separately. Unsupported text-range/component-property/prototype references deliberately stop a merge and retain sources.
+- Spec 015: a synthetic 10,000-node regression exists. Real Figma performance and UI responsiveness at that scale remain unverified.
+- Spec 016: hidden instance descendants are traversed; styles and main components are updated before inherited consumers. Native component/instance acceptance evidence is tracked in the safety record; variants, nested overrides, and every component-property type are not declared complete.
+- Spec 017: node, style, and variable-alias counts are separate. The historical alias-name tooltip criterion remains unimplemented.
+- Spec 020: batch messages/UI are already removed and spec 007 already archived. Old batch CSS and historical documentation remain; no new batch work is planned.
 
-- [ ] [HIGH] Initialize Node.js project with package.json, TypeScript, and esbuild - from spec 001
-- [ ] [HIGH] Create Figma plugin manifest.json - from spec 001
-- [ ] [HIGH] Create main thread entry (code.ts) that shows UI - from spec 001
-- [ ] [HIGH] Create UI iframe scaffold (ui.html + ui.ts) with message passing - from spec 001
-- [ ] [HIGH] Set up build pipeline (esbuild) with source maps - from spec 001
-- [ ] [HIGH] Define shared TypeScript types for variable data - from spec 002
-- [ ] [HIGH] Implement variable loader: read all collections/variables via Figma API - from spec 002
-- [ ] [HIGH] Serialize and send variable data to UI iframe - from spec 002
-- [ ] [HIGH] Build variable picker UI component with collection grouping - from spec 003
-- [ ] [HIGH] Add search/filter, single-select, multi-select, type filtering to picker - from spec 003
-- [ ] [HIGH] Add color swatches for COLOR variables - from spec 003
-- [ ] [HIGH] Implement scan engine: traverse all pages, detect all variable bindings - from spec 004
-- [ ] [HIGH] Return variable ID → reference count map to UI - from spec 004
-- [ ] [HIGH] Implement bulk replace engine: swap variable bindings across all pages - from spec 005
-- [ ] [HIGH] Implement auto-delete of merged variables after replacement - from spec 005
-- [ ] [HIGH] Add type-compatibility enforcement for merge operations - from spec 005
-- [ ] [MEDIUM] Build single merge workflow UI: keep picker → merge picker → preview → execute - from spec 006
-- [ ] [MEDIUM] Show preview with reference counts, results summary after merge - from spec 006
-- [ ] [MEDIUM] Add batch mode: toggle single/batch, add multiple merge groups - from spec 007
-- [ ] [MEDIUM] Batch table UI with keep/merge/counts, remove groups, conflict validation - from spec 007
-- [ ] [MEDIUM] "Scan all" and "Merge all" batch operations - from spec 007
-- [ ] [LOW] Type mismatch prevention and validation error messages - from spec 008
-- [ ] [LOW] Batch conflict detection with specific error messages - from spec 008
-- [ ] [LOW] Empty state, zero-reference display, friendly API error messages - from spec 008
-- [ ] [LOW] Ensure no unhandled exceptions crash the UI - from spec 008
-
-## Completed
-
+No commit, push, publication, or Ralph network update is part of this local review handoff.

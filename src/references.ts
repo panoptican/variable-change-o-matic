@@ -1,0 +1,234 @@
+import { isBoundVariableAlias } from './type-guards';
+
+/** One actual binding, not an entry in Figma's aggregate node binding arrays. */
+export interface VariableReference {
+  id: string;
+  location: string;
+  read: () => unknown;
+  replace?: (keep: Variable) => void;
+}
+
+const NODE_FIELDS = new Set<VariableBindableNodeField>([
+  'height', 'width', 'characters', 'itemSpacing', 'paddingLeft', 'paddingRight',
+  'paddingTop', 'paddingBottom', 'visible', 'topLeftRadius', 'topRightRadius',
+  'bottomLeftRadius', 'bottomRightRadius', 'minWidth', 'maxWidth', 'minHeight',
+  'maxHeight', 'counterAxisSpacing', 'strokeWeight', 'strokeTopWeight',
+  'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight', 'opacity', 'gridRowGap', 'gridColumnGap',
+]);
+const TEXT_FIELDS = new Set<VariableBindableTextField>([
+  'fontFamily', 'fontStyle', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing',
+  'paragraphSpacing', 'paragraphIndent',
+]);
+const EFFECT_FIELDS = new Set<VariableBindableEffectField>(['color', 'radius', 'spread', 'offsetX', 'offsetY']);
+const GRID_FIELDS = new Set<VariableBindableLayoutGridField>(['sectionSize', 'count', 'offset', 'gutterSize']);
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
+}
+
+/** Preserve evidence for shapes we cannot mutate safely, including prototype IDs. */
+function unsupported(value: unknown, location: string, refs: VariableReference[]): void {
+  if (isBoundVariableAlias(value)) {
+    refs.push({ id: value.id, location, read: () => value });
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => unsupported(item, `${location}[${index}]`, refs));
+    return;
+  }
+  const record = object(value);
+  if (!record) return;
+  for (const [key, item] of Object.entries(record)) {
+    if ((key === 'variableId' || (record.type === 'VARIABLE_ALIAS' && key === 'value')) && typeof item === 'string') {
+      refs.push({ id: item, location: `${location}.${key}`, read: () => ({ type: 'VARIABLE_ALIAS', id: item }) });
+    } else unsupported(item, `${location}.${key}`, refs);
+  }
+}
+
+/** Newer Figma value forms may contain aliases beyond the locked typings. */
+export function referencesInValue(value: unknown, location: string): VariableReference[] {
+  const refs: VariableReference[] = [];
+  unsupported(value, location, refs);
+  return refs;
+}
+
+export function variableDependencies(variable: Variable): string[] {
+  const refs = referencesInValue(variable.valuesByMode, `Variable "${variable.name}"`);
+  for (const collection of figma.variables.getLocalVariableCollections()) {
+    if ('variableOverrides' in collection) {
+      refs.push(...referencesInValue(object(collection.variableOverrides)?.[variable.id], `Collection "${collection.name}".variableOverrides.${variable.id}`));
+    }
+  }
+  return refs.map(ref => ref.id);
+}
+
+function paints(read: () => readonly Paint[], write: (value: Paint[]) => void, location: string, refs: VariableReference[]): void {
+  read().forEach((paint, index) => {
+    if (paint.type === 'SOLID') {
+      for (const [field, binding] of Object.entries(paint.boundVariables ?? {})) {
+        if (field !== 'color' || !isBoundVariableAlias(binding)) {
+          unsupported(binding, `${location}[${index}].${field}`, refs);
+          continue;
+        }
+        refs.push({ id: binding.id, location: `${location}[${index}].color`,
+          read: () => (read()[index] as SolidPaint)?.boundVariables?.color,
+          replace: keep => {
+            const next = [...read()];
+            const current = next[index];
+            if (current?.type !== 'SOLID') throw new Error('Paint changed since inspection');
+            next[index] = figma.variables.setBoundVariableForPaint(current, 'color', keep);
+            write(next);
+          },
+        });
+      }
+    } else if ('gradientStops' in paint) {
+      paint.gradientStops.forEach((stop, stopIndex) => {
+        for (const [field, binding] of Object.entries(stop.boundVariables ?? {})) {
+          if (field !== 'color' || !isBoundVariableAlias(binding)) {
+            unsupported(binding, `${location}[${index}].gradientStops[${stopIndex}].${field}`, refs);
+            continue;
+          }
+          refs.push({ id: binding.id, location: `${location}[${index}].gradientStops[${stopIndex}].color`,
+            read: () => (read()[index] as GradientPaint)?.gradientStops?.[stopIndex]?.boundVariables?.color,
+            replace: keep => {
+              const next = [...read()];
+              const current = next[index];
+              if (!current || !('gradientStops' in current) || !current.gradientStops[stopIndex]) throw new Error('Gradient changed since inspection');
+              const stops = [...current.gradientStops];
+              stops[stopIndex] = { ...stops[stopIndex], boundVariables: { ...stops[stopIndex].boundVariables, color: { type: 'VARIABLE_ALIAS', id: keep.id } } };
+              next[index] = { ...current, gradientStops: stops };
+              write(next);
+            },
+          });
+        }
+      });
+      // Future/unknown gradient-level binding fields must not disappear from the audit.
+      unsupported(object(paint)?.boundVariables, `${location}[${index}].boundVariables`, refs);
+    } else unsupported(object(paint)?.boundVariables, `${location}[${index}].boundVariables`, refs);
+  });
+}
+
+function effects(read: () => readonly Effect[], write: (value: Effect[]) => void, location: string, refs: VariableReference[]): void {
+  read().forEach((effect, index) => {
+    for (const [field, binding] of Object.entries(object(effect)?.boundVariables ?? {})) {
+      if (!isBoundVariableAlias(binding) || !EFFECT_FIELDS.has(field as VariableBindableEffectField)) {
+        unsupported(binding, `${location}[${index}].${field}`, refs);
+        continue;
+      }
+      refs.push({ id: binding.id, location: `${location}[${index}].${field}`,
+        read: () => object(object(read()[index])?.boundVariables)?.[field],
+        replace: keep => {
+          const next = [...read()];
+          next[index] = figma.variables.setBoundVariableForEffect(next[index], field as VariableBindableEffectField, keep);
+          write(next);
+        },
+      });
+    }
+  });
+}
+
+function grids(read: () => readonly LayoutGrid[], write: (value: LayoutGrid[]) => void, location: string, refs: VariableReference[]): void {
+  read().forEach((grid, index) => {
+    for (const [field, binding] of Object.entries(grid.boundVariables ?? {})) {
+      if (!isBoundVariableAlias(binding) || !GRID_FIELDS.has(field as VariableBindableLayoutGridField)) {
+        unsupported(binding, `${location}[${index}].${field}`, refs);
+        continue;
+      }
+      refs.push({ id: binding.id, location: `${location}[${index}].${field}`,
+        read: () => object(read()[index]?.boundVariables)?.[field],
+        replace: keep => {
+          const next = [...read()];
+          next[index] = figma.variables.setBoundVariableForLayoutGrid(next[index], field as VariableBindableLayoutGridField, keep);
+          write(next);
+        },
+      });
+    }
+  });
+}
+
+export function nodeReferences(node: SceneNode): VariableReference[] {
+  const refs: VariableReference[] = [];
+  const location = `Node "${node.name}" (${node.id})`;
+  const summary = 'boundVariables' in node ? node.boundVariables : undefined;
+  const handled = new Set<string>();
+  const inspectArray = (field: string, inspect: () => void) => {
+    const start = refs.length;
+    inspect();
+    // Summary arrays are not indexed by paint/effect positions. Keep unexplained IDs.
+    const known = new Set(refs.slice(start).map(ref => ref.id));
+    const extra: VariableReference[] = [];
+    unsupported(object(summary)?.[field], `${location}.${field}`, extra);
+    refs.push(...extra.filter(ref => !known.has(ref.id)));
+    handled.add(field);
+  };
+  if ('fills' in node && node.fills !== figma.mixed) inspectArray('fills', () => paints(() => node.fills as readonly Paint[], value => { node.fills = value; }, `${location}.fills`, refs));
+  if ('strokes' in node) inspectArray('strokes', () => paints(() => node.strokes, value => { node.strokes = value; }, `${location}.strokes`, refs));
+  if ('effects' in node) inspectArray('effects', () => effects(() => node.effects, value => { node.effects = value; }, `${location}.effects`, refs));
+  if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs));
+  for (const [field, binding] of Object.entries(summary ?? {})) {
+    if (handled.has(field)) continue;
+    if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
+      refs.push({ id: binding.id, location: `${location}.${field}`,
+        read: () => object(node.boundVariables)?.[field],
+        replace: keep => node.setBoundVariable(field as VariableBindableNodeField, keep),
+      });
+    } else unsupported(binding, `${location}.${field}`, refs);
+  }
+  // These references are outside node.boundVariables or only summarized there.
+  if ('componentPropertyDefinitions' in node && (node.type !== 'COMPONENT' || node.parent?.type !== 'COMPONENT_SET')) unsupported(node.componentPropertyDefinitions, `${location}.componentPropertyDefinitions`, refs);
+  if ('componentProperties' in node) unsupported(node.componentProperties, `${location}.componentProperties`, refs);
+  if ('reactions' in node) unsupported(node.reactions, `${location}.reactions`, refs);
+  return refs;
+}
+
+export function styleReferences(): VariableReference[] {
+  const refs: VariableReference[] = [];
+  const inspectStyle = (style: PaintStyle | EffectStyle | GridStyle, field: string, inspect: () => void) => {
+    const start = refs.length;
+    inspect();
+    const known = new Set(refs.slice(start).map(ref => ref.id));
+    for (const [summaryField, binding] of Object.entries(style.boundVariables ?? {})) {
+      const extra: VariableReference[] = [];
+      unsupported(binding, `Style "${style.name}".${summaryField}`, extra);
+      refs.push(...extra.filter(ref => summaryField !== field || !known.has(ref.id)));
+    }
+  };
+  for (const style of figma.getLocalPaintStyles()) inspectStyle(style, 'paints', () => paints(() => style.paints, value => { style.paints = value; }, `Paint style "${style.name}".paints`, refs));
+  for (const style of figma.getLocalEffectStyles()) inspectStyle(style, 'effects', () => effects(() => style.effects, value => { style.effects = value; }, `Effect style "${style.name}".effects`, refs));
+  for (const style of figma.getLocalGridStyles()) inspectStyle(style, 'layoutGrids', () => grids(() => style.layoutGrids, value => { style.layoutGrids = value; }, `Grid style "${style.name}".layoutGrids`, refs));
+  for (const style of figma.getLocalTextStyles()) {
+    for (const [field, binding] of Object.entries(style.boundVariables ?? {})) {
+      if (isBoundVariableAlias(binding) && TEXT_FIELDS.has(field as VariableBindableTextField)) {
+        refs.push({ id: binding.id, location: `Text style "${style.name}".${field}`,
+          read: () => object(style.boundVariables)?.[field],
+          replace: keep => style.setBoundVariable(field as VariableBindableTextField, keep),
+        });
+      } else unsupported(binding, `Text style "${style.name}".${field}`, refs);
+    }
+  }
+  return refs;
+}
+
+export function aliasReferences(exclude = new Set<string>()): VariableReference[] {
+  const refs: VariableReference[] = [];
+  for (const variable of figma.variables.getLocalVariables()) {
+    for (const [mode, value] of Object.entries(variable.valuesByMode)) {
+      if (!isBoundVariableAlias(value)) {
+        // Composed color and future nested aliases are visible but not safely editable yet.
+        refs.push(...referencesInValue(value, `Variable "${variable.name}", mode ${mode}`));
+        continue;
+      }
+      if (exclude.has(variable.id)) continue;
+      refs.push({ id: value.id, location: `Variable "${variable.name}", mode ${mode}`,
+        read: () => variable.valuesByMode[mode],
+        replace: keep => variable.setValueForMode(mode, { type: 'VARIABLE_ALIAS', id: keep.id }),
+      });
+    }
+  }
+  for (const collection of figma.variables.getLocalVariableCollections()) {
+    if ('variableOverrides' in collection) {
+      refs.push(...referencesInValue(collection.variableOverrides, `Collection "${collection.name}".variableOverrides`));
+    }
+  }
+  return refs;
+}

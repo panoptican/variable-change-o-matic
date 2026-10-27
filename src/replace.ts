@@ -1,16 +1,6 @@
-import { walkAllNodes, type ProgressCallback } from "./traverse";
-import {
-  hasBoundVariables,
-  hasLayoutGrids,
-  hasFills,
-  hasStrokes,
-  hasEffects,
-  isBoundVariableAlias,
-  isPaintWithBoundVariables,
-  isEffectWithBoundVariables,
-  isLayoutGridWithBoundVariables,
-  type VariableAlias,
-} from "./type-guards";
+import { allNodes, walkAllNodes, type ProgressCallback } from './traverse';
+import { aliasReferences, nodeReferences, styleReferences, variableDependencies, type VariableReference } from './references';
+import { isBoundVariableAlias } from './type-guards';
 
 export interface MergeResult {
   replacedCount: number;
@@ -19,371 +9,126 @@ export interface MergeResult {
   warnings: string[];
 }
 
-const PAINT_PROPS = new Set(["fills", "strokes"]);
-const EFFECT_PROP = "effects";
-const LAYOUT_GRID_PROP = "layoutGrids";
-
-function getNodeName(node: SceneNode): string {
-  return "name" in node ? node.name : "unnamed";
+function getVariable(id: string): Variable {
+  const variable = figma.variables.getVariableById(id);
+  if (!variable) throw new Error(`Variable "${id}" no longer exists. Refresh variables and try again.`);
+  return variable;
 }
 
-function safeGetVariable(id: string): Variable | null {
+function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; deletionOrder: Variable[] } {
+  if (!keepId || sourceIds.length === 0 || sourceIds.some(id => !id)) throw new Error('Select a keep variable and at least one valid source variable.');
+  if (sourceIds.includes(keepId)) throw new Error('The keep variable cannot also be a merge source.');
+  const keep = getVariable(keepId);
+  const sources = new Map(sourceIds.map(id => [id, getVariable(id)]));
+  for (const source of sources.values()) {
+    if (source.remote) throw new Error(`Library variable "${source.name}" cannot be deleted. Select local source variables.`);
+    if (source.resolvedType !== keep.resolvedType) throw new Error(`Type mismatch: "${source.name}" is ${source.resolvedType}; "${keep.name}" is ${keep.resolvedType}.`);
+  }
+
+  // Remapping an alias in the keep variable's dependency graph would make a cycle.
+  const visited = new Set<string>();
+  const dependencies = [keep.id];
+  while (dependencies.length) {
+    const id = dependencies.pop()!;
+    if (sources.has(id)) throw new Error(`The keep variable depends on source "${sources.get(id)!.name}"; merging would create an alias cycle.`);
+    if (visited.has(id)) continue;
+    visited.add(id);
+    dependencies.push(...variableDependencies(getVariable(id)));
+  }
+
+  // Remove dependants first. If remove() fails, no surviving source depends on one already removed.
+  const order: Variable[] = [];
+  const complete = new Set<string>();
+  const active = new Set<string>();
+  const visit = (source: Variable) => {
+    if (complete.has(source.id)) return;
+    if (active.has(source.id)) throw new Error('Source variables contain an alias cycle. Resolve it before merging.');
+    active.add(source.id);
+    for (const id of variableDependencies(source)) {
+      if (sources.has(id)) visit(sources.get(id)!);
+    }
+    active.delete(source.id);
+    complete.add(source.id);
+    order.push(source);
+  };
+  for (const source of sources.values()) visit(source);
+  return { keep, deletionOrder: order.reverse() };
+}
+
+export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback): Promise<MergeResult> {
+  const sourceIds = [...new Set(mergeIds)];
+  const sourceSet = new Set(sourceIds);
+  const initial = validateMerge(keepId, sourceIds);
+  const result: MergeResult = { replacedCount: 0, replacedPerVariable: {}, deletedCount: 0, warnings: [] };
+  const warn = (message: string) => { result.warnings.push(message); console.warn(message); };
+  const refs: VariableReference[] = [];
+  const instanceRefs: VariableReference[] = [];
+
   try {
-    return figma.variables.getVariableById(id);
-  } catch (e) {
-    console.warn(`Failed to get variable ${id}:`, e);
-    return null;
+    await walkAllNodes(node => {
+      let ancestor: BaseNode | null = node;
+      let insideInstance = false;
+      while (ancestor) {
+        if (ancestor.type === 'INSTANCE') { insideInstance = true; break; }
+        ancestor = ancestor.parent;
+      }
+      (insideInstance ? instanceRefs : refs).push(...nodeReferences(node));
+    }, onProgress);
+    // Update owners first so inherited consumers are verified without creating overrides.
+    refs.unshift(...styleReferences());
+    refs.push(...instanceRefs, ...aliasReferences(sourceSet));
+    validateMerge(keepId, sourceIds);
+  } catch (error) {
+    warn(`Could not inspect the complete file: ${error}. No source variables were deleted.`);
+    return result;
   }
-}
 
-function replacePaintBindings(
-  node: SceneNode,
-  prop: string,
-  bindings: VariableAlias[],
-  keepVar: Variable,
-  mergeIds: Set<string>,
-  perVariable: Record<string, number>,
-  warnings: string[],
-): number {
-  let replaced = 0;
-  
-  if (prop === "fills" && hasFills(node)) {
-    if (node.fills === figma.mixed) return replaced;
-    const arr = [...node.fills];
-    let changed = false;
-    const len = Math.min(bindings.length, arr.length);
+  const targets = refs.filter(ref => sourceSet.has(ref.id));
+  for (const ref of targets) {
+    if (!ref.replace) warn(`${ref.location}: this variable reference is not supported for safe replacement.`);
+  }
+  if (result.warnings.length) {
+    warn('Merge stopped before replacement. All source variables were retained.');
+    return result;
+  }
 
-    for (let i = 0; i < len; i++) {
-      const item = bindings[i];
-      const paint = arr[i];
+  for (const ref of targets) {
+    try {
+      const current = ref.read();
+      // A main component/style change may already have updated an inherited reference.
+      if (isBoundVariableAlias(current) && current.id === keepId) continue;
+      if (!isBoundVariableAlias(current) || current.id !== ref.id) throw new Error('Binding changed since inspection');
+      ref.replace!(initial.keep);
+      const updated = ref.read();
+      if (!isBoundVariableAlias(updated) || updated.id !== keepId) throw new Error('Replacement could not be verified');
+      result.replacedCount++;
+      result.replacedPerVariable[ref.id] = (result.replacedPerVariable[ref.id] ?? 0) + 1;
+    } catch (error) {
+      warn(`${ref.location}: ${error}`);
+    }
+  }
 
-      if (isBoundVariableAlias(item) && mergeIds.has(item.id)) {
+  try {
+    const validated = validateMerge(keepId, sourceIds);
+    // No await or progress callback between this full audit and deletion.
+    const remaining: VariableReference[] = [];
+    for (const node of allNodes()) remaining.push(...nodeReferences(node).filter(ref => sourceSet.has(ref.id)));
+    remaining.push(...styleReferences().filter(ref => sourceSet.has(ref.id)), ...aliasReferences(sourceSet).filter(ref => sourceSet.has(ref.id)));
+    for (const ref of remaining) warn(`${ref.location}: still references source "${ref.id}".`);
+    if (!result.warnings.length) {
+      for (const variable of validated.deletionOrder) {
         try {
-          if (paint.type === "SOLID") {
-            const newPaint = figma.variables.setBoundVariableForPaint(paint as SolidPaint, "color", keepVar);
-            arr[i] = newPaint;
-            changed = true;
-            replaced++;
-            perVariable[item.id] = (perVariable[item.id] || 0) + 1;
-          }
-        } catch (e) {
-          warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}].color: ${e}`);
-          console.warn(`Failed to replace ${prop}[${i}].color on node "${getNodeName(node)}":`, e);
-        }
-      }
-
-      if (isPaintWithBoundVariables(paint) && paint.boundVariables && paint.boundVariables.gradientStops) {
-        const gradientStops = paint.boundVariables.gradientStops;
-
-        for (let stopIndex = 0; stopIndex < gradientStops.length; stopIndex++) {
-          const stopBinding = gradientStops[stopIndex];
-          const colorBinding = stopBinding && stopBinding.color;
-          if (isBoundVariableAlias(colorBinding) && mergeIds.has(colorBinding.id)) {
-            try {
-              const setBoundVarFunc = (figma.variables.setBoundVariableForPaint as any);
-              arr[i] = setBoundVarFunc(
-                arr[i],
-                "color",
-                keepVar,
-                { field: "gradientStops", index: stopIndex, subfield: "color" }
-              );
-              changed = true;
-              replaced++;
-              perVariable[colorBinding.id] = (perVariable[colorBinding.id] || 0) + 1;
-            } catch (e) {
-              warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}].gradientStops[${stopIndex}].color: ${e}`);
-              console.warn(`Failed to replace ${prop}[${i}].gradientStops[${stopIndex}].color on node "${getNodeName(node)}":`, e);
-            }
-          }
+          variable.remove();
+          result.deletedCount++;
+        } catch (error) {
+          warn(`Could not delete "${variable.name}": ${error}. Remaining source variables were retained.`);
+          break;
         }
       }
     }
-
-    if (changed) {
-      node.fills = arr;
-    }
-  } else if (prop === "strokes" && hasStrokes(node)) {
-    const arr = [...node.strokes];
-    let changed = false;
-    const len = Math.min(bindings.length, arr.length);
-
-    for (let i = 0; i < len; i++) {
-      const item = bindings[i];
-      const paint = arr[i];
-
-      if (isBoundVariableAlias(item) && mergeIds.has(item.id)) {
-        try {
-          if (paint.type === "SOLID") {
-            const newPaint = figma.variables.setBoundVariableForPaint(paint as SolidPaint, "color", keepVar);
-            arr[i] = newPaint;
-            changed = true;
-            replaced++;
-            perVariable[item.id] = (perVariable[item.id] || 0) + 1;
-          }
-        } catch (e) {
-          warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}].color: ${e}`);
-          console.warn(`Failed to replace ${prop}[${i}].color on node "${getNodeName(node)}":`, e);
-        }
-      }
-
-      if (isPaintWithBoundVariables(paint) && paint.boundVariables && paint.boundVariables.gradientStops) {
-        const gradientStops = paint.boundVariables.gradientStops;
-
-        for (let stopIndex = 0; stopIndex < gradientStops.length; stopIndex++) {
-          const stopBinding = gradientStops[stopIndex];
-          const colorBinding = stopBinding && stopBinding.color;
-          if (isBoundVariableAlias(colorBinding) && mergeIds.has(colorBinding.id)) {
-            try {
-              const setBoundVarFunc = (figma.variables.setBoundVariableForPaint as any);
-              arr[i] = setBoundVarFunc(
-                arr[i],
-                "color",
-                keepVar,
-                { field: "gradientStops", index: stopIndex, subfield: "color" }
-              );
-              changed = true;
-              replaced++;
-              perVariable[colorBinding.id] = (perVariable[colorBinding.id] || 0) + 1;
-            } catch (e) {
-              warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}].gradientStops[${stopIndex}].color: ${e}`);
-              console.warn(`Failed to replace ${prop}[${i}].gradientStops[${stopIndex}].color on node "${getNodeName(node)}":`, e);
-            }
-          }
-        }
-      }
-    }
-
-    if (changed) {
-      node.strokes = arr;
-    }
+  } catch (error) {
+    warn(`Could not verify the completed merge: ${error}. Source variables were retained.`);
   }
-
-  return replaced;
-}
-
-function replaceArrayBindings(
-  node: SceneNode,
-  prop: string,
-  bindings: VariableAlias[],
-  keepVar: Variable,
-  mergeIds: Set<string>,
-  perVariable: Record<string, number>,
-  warnings: string[],
-): number {
-  let replaced = 0;
-
-  if (PAINT_PROPS.has(prop)) {
-    replaced += replacePaintBindings(node, prop, bindings, keepVar, mergeIds, perVariable, warnings);
-  } else if (prop === EFFECT_PROP && hasEffects(node)) {
-    const arr = [...node.effects];
-    let changed = false;
-    for (let i = 0; i < arr.length; i++) {
-      const effect = arr[i];
-      if (!isEffectWithBoundVariables(effect) || !effect.boundVariables) continue;
-      
-      for (const [field, alias] of Object.entries(effect.boundVariables)) {
-        if (isBoundVariableAlias(alias) && mergeIds.has(alias.id)) {
-          try {
-            arr[i] = figma.variables.setBoundVariableForEffect(arr[i], field as any, keepVar);
-            changed = true;
-            replaced++;
-            perVariable[alias.id] = (perVariable[alias.id] || 0) + 1;
-          } catch (e) {
-            warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}].${field}: ${e}`);
-            console.warn(`Failed to replace ${prop}[${i}].${field} on node "${getNodeName(node)}":`, e);
-          }
-        }
-      }
-    }
-    if (changed) {
-      node.effects = arr;
-    }
-  } else if (prop === LAYOUT_GRID_PROP && hasLayoutGrids(node)) {
-    const arr = [...node.layoutGrids];
-    let changed = false;
-    for (let i = 0; i < arr.length; i++) {
-      const grid = arr[i];
-      if (!isLayoutGridWithBoundVariables(grid) || !grid.boundVariables) continue;
-      
-      for (const [field, alias] of Object.entries(grid.boundVariables)) {
-        if (isBoundVariableAlias(alias) && mergeIds.has(alias.id)) {
-          try {
-            arr[i] = figma.variables.setBoundVariableForLayoutGrid(arr[i], field as any, keepVar);
-            changed = true;
-            replaced++;
-            perVariable[alias.id] = (perVariable[alias.id] || 0) + 1;
-          } catch (e) {
-            warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}].${field}: ${e}`);
-            console.warn(`Failed to replace ${prop}[${i}].${field} on node "${getNodeName(node)}":`, e);
-          }
-        }
-      }
-    }
-    if (changed) {
-      node.layoutGrids = arr;
-    }
-  }
-
-  return replaced;
-}
-
-function replaceSimpleBindings(
-  node: SceneNode & { setBoundVariable: (field: any, variable: Variable) => void },
-  prop: string,
-  bindings: VariableAlias[],
-  keepVar: Variable,
-  mergeIds: Set<string>,
-  perVariable: Record<string, number>,
-  warnings: string[],
-): number {
-  let replaced = 0;
-
-  for (let i = 0; i < bindings.length; i++) {
-    const binding = bindings[i];
-    if (isBoundVariableAlias(binding) && mergeIds.has(binding.id)) {
-      try {
-        node.setBoundVariable(prop, keepVar);
-        replaced++;
-        perVariable[binding.id] = (perVariable[binding.id] || 0) + 1;
-      } catch (e) {
-        warnings.push(`Node "${getNodeName(node)}", ${prop}[${i}]: ${e}`);
-        console.warn(`Failed to replace ${prop}[${i}] on node "${getNodeName(node)}":`, e);
-      }
-    }
-  }
-
-  return replaced;
-}
-
-function replaceBindings(
-  node: SceneNode,
-  keepId: string,
-  mergeIds: Set<string>,
-  perVariable: Record<string, number>,
-  warnings: string[],
-): number {
-  let replaced = 0;
-  if (!hasBoundVariables(node)) return replaced;
-
-  const keepVar = safeGetVariable(keepId);
-  if (!keepVar) return replaced;
-
-  for (const [prop, binding] of Object.entries(node.boundVariables)) {
-    if (Array.isArray(binding)) {
-      if (PAINT_PROPS.has(prop) || prop === EFFECT_PROP || prop === LAYOUT_GRID_PROP) {
-        replaced += replaceArrayBindings(node, prop, binding as VariableAlias[], keepVar, mergeIds, perVariable, warnings);
-      } else if ("setBoundVariable" in node) {
-        replaced += replaceSimpleBindings(
-          node as SceneNode & { setBoundVariable: (field: any, variable: Variable) => void },
-          prop,
-          binding as VariableAlias[],
-          keepVar,
-          mergeIds,
-          perVariable,
-          warnings
-        );
-      }
-    } else if (isBoundVariableAlias(binding) && mergeIds.has(binding.id)) {
-      try {
-        if ("setBoundVariable" in node) {
-          (node as any).setBoundVariable(prop, keepVar);
-          replaced++;
-          perVariable[binding.id] = (perVariable[binding.id] || 0) + 1;
-        }
-      } catch (e) {
-        warnings.push(`Node "${getNodeName(node)}", ${prop}: ${e}`);
-        console.warn(`Failed to replace ${prop} on node "${getNodeName(node)}":`, e);
-      }
-    }
-  }
-
-  return replaced;
-}
-
-export async function executeMerge(
-  keepId: string,
-  mergeIds: string[],
-  onProgress?: ProgressCallback
-): Promise<MergeResult> {
-  const keepVar = safeGetVariable(keepId);
-  if (!keepVar) throw new Error("Keep variable not found");
-
-  for (const id of mergeIds) {
-    const v = safeGetVariable(id);
-    if (v && v.resolvedType !== keepVar.resolvedType) {
-      throw new Error(`Type mismatch: cannot merge ${v.resolvedType} variable "${v.name}" into ${keepVar.resolvedType} variable "${keepVar.name}"`);
-    }
-  }
-
-  const mergeSet = new Set(mergeIds);
-  let replacedCount = 0;
-  const replacedPerVariable: Record<string, number> = {};
-  const warnings: string[] = [];
-
-  await walkAllNodes((node) => {
-    replacedCount += replaceBindings(node, keepId, mergeSet, replacedPerVariable, warnings);
-  }, onProgress);
-
-  // Replace variable-to-variable aliases (e.g. Theme/Primary → Zinc/900 becomes Theme/Primary → Blue/900)
-  const allVariables = figma.variables.getLocalVariables();
-  for (const variable of allVariables) {
-    if (mergeSet.has(variable.id)) continue; // skip the variables being merged
-    for (const modeId of Object.keys(variable.valuesByMode)) {
-      const value = variable.valuesByMode[modeId];
-      if (
-        typeof value === "object" &&
-        value !== null &&
-        "type" in value &&
-        (value as any).type === "VARIABLE_ALIAS" &&
-        mergeSet.has((value as any).id)
-      ) {
-        try {
-          const oldId = (value as any).id;
-          variable.setValueForMode(modeId, { type: "VARIABLE_ALIAS", id: keepVar.id });
-          replacedCount++;
-          replacedPerVariable[oldId] = (replacedPerVariable[oldId] || 0) + 1;
-        } catch (e) {
-          warnings.push(`Could not update alias in "${variable.name}": ${e}`);
-        }
-      }
-    }
-  }
-
-  // Replace bound variables on styles (text styles, paint styles, effect styles, grid styles)
-  const allStyles: BaseStyle[] = [
-    ...figma.getLocalTextStyles(),
-    ...figma.getLocalPaintStyles(),
-    ...figma.getLocalEffectStyles(),
-    ...figma.getLocalGridStyles(),
-  ];
-  for (const style of allStyles) {
-    const bv = (style as any).boundVariables;
-    if (!bv || typeof bv !== "object") continue;
-    for (const [field, binding] of Object.entries(bv)) {
-      if (isBoundVariableAlias(binding) && mergeSet.has(binding.id)) {
-        try {
-          (style as any).setBoundVariable(field, keepVar);
-          replacedCount++;
-          replacedPerVariable[binding.id] = (replacedPerVariable[binding.id] || 0) + 1;
-        } catch (e) {
-          warnings.push(`Could not update style "${style.name}", field "${field}": ${e}`);
-        }
-      }
-    }
-  }
-
-  let deletedCount = 0;
-  for (const id of mergeIds) {
-    const v = safeGetVariable(id);
-    if (v) {
-      try {
-        v.remove();
-        deletedCount++;
-      } catch (e) {
-        warnings.push(`Could not delete "${v.name}": ${e}. It may be referenced by a style.`);
-      }
-    }
-  }
-
-  return { replacedCount, replacedPerVariable, deletedCount, warnings };
+  if (result.warnings.length && result.deletedCount === 0) warn('No source variables were deleted. Successful replacements remain; use Undo to revert them or resolve the warnings and retry.');
+  return result;
 }

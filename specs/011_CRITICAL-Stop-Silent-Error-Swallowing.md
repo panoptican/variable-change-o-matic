@@ -1,6 +1,9 @@
 # 011: CRITICAL - Stop Silent Error Swallowing
 
-## Status: TODO
+## Status: IMPLEMENTED — failure injection and native safe-stop verified
+
+> Current reconciliation (2026-10-16): Writes are counted only after read-back verification. Failed or unsupported replacements, stale objects, and incomplete audits retain source variables. The completion banner reports warnings as needing attention; it does not claim a complete merge. See merge-safety-verification.md for regression evidence.
+> The remaining description and pseudocode below are the original backlog record, not current implementation evidence.
 
 ## Priority: P0 (Blocker)
 

@@ -1,6 +1,9 @@
 # 012: CRITICAL - Handle Stale Variable References
 
-## Status: TODO
+## Status: IMPLEMENTED — stale-variable regression tests passed
+
+> Current reconciliation (2026-10-16): The engine validates all inputs before mutation and again before deletion; missing variables, lookup errors, keep/source overlap, remote sources, type mismatch, and alias cycles stop safely. UI execution errors stay inside the error handler and offer refresh. Variable resolved types are immutable in the public API; type mismatch is tested as an invalid selection, not a supported external type edit.
+> The remaining description and pseudocode below are the original backlog record, not current implementation evidence.
 
 ## Priority: P1 (High)
 

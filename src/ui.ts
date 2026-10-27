@@ -8,7 +8,7 @@ let isLoading = false;
 
 let keepVar: PluginVariable | null = null;
 let mergeVars: PluginVariable[] = [];
-let previewCounts: { nodeBindings: Record<string, number>; variableAliases: Record<string, number> } | null = null;
+let previewCounts: { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number> } | null = null;
 let singleResult: { replacedCount: number; deletedCount: number; warnings: string[] } | null = null;
 let progressInfo: { operation: string; scanned: number; total: number } | null = null;
 
@@ -96,13 +96,14 @@ function renderSingle(app: HTMLElement) {
       if (!previewCounts || !keepVar) return;
       
       const totalRefs = Object.values(previewCounts.nodeBindings).reduce((sum, count) => sum + count, 0) +
+                        Object.values(previewCounts.styleBindings).reduce((sum, count) => sum + count, 0) +
                         Object.values(previewCounts.variableAliases).reduce((sum, count) => sum + count, 0);
       const needsConfirmation = totalRefs > 10 || mergeVars.length > 1;
       
       if (needsConfirmation) {
         const confirmed = await showConfirmation({
           title: "Confirm Merge",
-          message: `This will replace ${totalRefs} reference${totalRefs !== 1 ? "s" : ""} across ${mergeVars.length} variable${mergeVars.length !== 1 ? "s" : ""}. This action cannot be undone. Continue?`,
+          message: `This will replace ${totalRefs} reference${totalRefs !== 1 ? "s" : ""} across ${mergeVars.length} variable${mergeVars.length !== 1 ? "s" : ""}. Source variables are deleted only after verification. Continue?`,
           confirmText: "Merge",
           cancelText: "Cancel",
           destructive: true,
@@ -124,8 +125,8 @@ function renderSingle(app: HTMLElement) {
 
 function renderSingleResults(app: HTMLElement) {
   const banner = document.createElement("div");
-  banner.className = "success-banner";
-  banner.innerHTML = `<h3>Merge Complete</h3><p>Replaced ${singleResult!.replacedCount} reference${singleResult!.replacedCount !== 1 ? "s" : ""}.</p><p>Deleted ${singleResult!.deletedCount} variable${singleResult!.deletedCount !== 1 ? "s" : ""}.</p>`;
+  banner.className = singleResult!.warnings.length ? "error-banner" : "success-banner";
+  banner.innerHTML = `<h3>${singleResult!.warnings.length ? "Merge needs attention" : "Merge Complete"}</h3><p>Replaced ${singleResult!.replacedCount} reference${singleResult!.replacedCount !== 1 ? "s" : ""}.</p><p>Deleted ${singleResult!.deletedCount} variable${singleResult!.deletedCount !== 1 ? "s" : ""}.</p>`;
 
   if (singleResult!.warnings.length) {
     for (const w of singleResult!.warnings) {
@@ -199,16 +200,19 @@ function makeChips(vars: PluginVariable[], onRemove: (id: string) => void): HTML
   return chips;
 }
 
-function makePreview(vars: PluginVariable[], counts: { nodeBindings: Record<string, number>; variableAliases: Record<string, number> }): HTMLElement {
+function makePreview(vars: PluginVariable[], counts: { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number> }): HTMLElement {
   const preview = document.createElement("div");
   preview.className = "merge-preview";
   let totalNodes = 0;
   let totalAliases = 0;
+  let totalStyles = 0;
   
   for (const v of vars) {
     const nodeCount = counts.nodeBindings[v.id] || 0;
     const aliasCount = counts.variableAliases[v.id] || 0;
-    const total = nodeCount + aliasCount;
+    const styleCount = counts.styleBindings[v.id] || 0;
+    const total = nodeCount + aliasCount + styleCount;
+    totalStyles += styleCount;
     totalNodes += nodeCount;
     totalAliases += aliasCount;
     
@@ -220,11 +224,7 @@ function makePreview(vars: PluginVariable[], counts: { nodeBindings: Record<stri
     row.appendChild(nameSpan);
     
     const countSpan = document.createElement("span");
-    if (aliasCount > 0) {
-      countSpan.textContent = `${total} ref${total !== 1 ? "s" : ""} (${nodeCount} node${nodeCount !== 1 ? "s" : ""}, ${aliasCount} var${aliasCount !== 1 ? "s" : ""})`;
-    } else {
-      countSpan.textContent = `${total} ref${total !== 1 ? "s" : ""} (${nodeCount} node${nodeCount !== 1 ? "s" : ""})`;
-    }
+    countSpan.textContent = `${total} ref${total !== 1 ? "s" : ""} (${nodeCount} nodes, ${styleCount} styles, ${aliasCount} aliases)`;
     row.appendChild(countSpan);
     
     preview.appendChild(row);
@@ -237,13 +237,9 @@ function makePreview(vars: PluginVariable[], counts: { nodeBindings: Record<stri
   totalLabel.textContent = "Total";
   totalRow.appendChild(totalLabel);
   
-  const totalCount = totalNodes + totalAliases;
+  const totalCount = totalNodes + totalAliases + totalStyles;
   const totalCountSpan = document.createElement("span");
-  if (totalAliases > 0) {
-    totalCountSpan.textContent = `${totalCount} ref${totalCount !== 1 ? "s" : ""} (${totalNodes} node${totalNodes !== 1 ? "s" : ""}, ${totalAliases} var${totalAliases !== 1 ? "s" : ""})`;
-  } else {
-    totalCountSpan.textContent = `${totalCount} ref${totalCount !== 1 ? "s" : ""} (${totalNodes} node${totalNodes !== 1 ? "s" : ""})`;
-  }
+  totalCountSpan.textContent = `${totalCount} refs (${totalNodes} nodes, ${totalStyles} styles, ${totalAliases} aliases)`;
   totalRow.appendChild(totalCountSpan);
   
   preview.appendChild(totalRow);
@@ -288,7 +284,11 @@ function renderExecutionError(message: string) {
 
   const errorBanner = document.createElement("div");
   errorBanner.className = "error-banner";
-  errorBanner.innerHTML = `<h3>Execution Error</h3><p>${message}</p>`;
+  const heading = document.createElement("h3");
+  heading.textContent = "Execution Error";
+  const detail = document.createElement("p");
+  detail.textContent = message;
+  errorBanner.append(heading, detail);
   errorBanner.appendChild(makeBtn("Refresh Variables", "btn-reset", () => {
     keepVar = null; 
     mergeVars = []; 
@@ -312,7 +312,7 @@ window.onmessage = (event: MessageEvent) => {
     render();
   } else if (msg.type === "scan-complete") {
     progressInfo = null;
-    previewCounts = { nodeBindings: msg.nodeBindings, variableAliases: msg.variableAliases };
+    previewCounts = { nodeBindings: msg.nodeBindings, styleBindings: msg.styleBindings, variableAliases: msg.variableAliases };
     isLoading = false;
     render();
   } else if (msg.type === "replace-complete") {

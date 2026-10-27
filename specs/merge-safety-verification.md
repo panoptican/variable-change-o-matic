@@ -1,0 +1,77 @@
+# Merge safety reconciliation — 2026-10-16
+
+## Contract
+
+Specs 009–013 require safe replacement before source deletion. The previous implementation had warning reporting and pre-execution UI validation, but deleted source variables after failed replacements, relied on paint-summary array positions, and used an undocumented gradient setter. This file is the living implementation and verification record; old pseudocode and unchecked scaffold tasks are not evidence of current behavior.
+
+A merge validates its whole input before changing anything: sources must exist, be local, share the keep type, exclude the keep variable, and not be dependencies of the keep variable. Duplicate IDs are normalized. Empty selections fail. A known unsupported source binding prevents mutation. After supported replacements, every retained binding must be re-read and verified; any write/inspection/staleness failure retains all sources. A final full synchronous reference audit immediately precedes deletion, including source-to-source aliases. Partial replacement is reported honestly, with no automatic rollback or deletion on uncertainty.
+
+## Failure cases written before implementation
+
+- API rejects a paint change, rejects array assignment, or silently ignores a write.
+- Compact paint summary arrays do not line up with paint positions.
+- Gradient stop aliases live on `ColorStop.boundVariables.color`, including repeated and keep-variable stops.
+- Effects, grids, and paint/effect/grid/text styles contain nested references.
+- Text ranges, component properties, and prototype actions contain references that cannot be safely updated by whole-node setters.
+- Keep is also a source; missing/remote/type-mismatched inputs; empty/duplicate IDs.
+- Keep depends directly or transitively on a source, creating a cycle after remapping.
+- Keep/source/node disappears during traversal; reading or writing a property throws.
+- One successful replacement followed by failure must report the successful part and retain all source variables.
+- Internal aliases between sources need different treatment from aliases in surviving variables.
+
+The initial 19-test suite was run against the unchanged engine; its output is retained in `qa/runs/2026-10-16/variable-merge-red-tests.txt`. Eighteen tests failed on the original engine; one existing alias-mode case passed. Test doubles are used to inject failures and races that are not reliably reproducible in a live Figma document. Native disposable-file QA remains necessary to validate Figma serialization and rendering.
+
+## API evidence
+
+Checked official docs on 2026-10-16 and the existing locked `@figma/plugin-typings` 1.123.0:
+
+- [Paint and ColorStop](https://developers.figma.com/docs/plugins/api/Paint/): gradient stop bindings are on the stop; bindable field is color. Position bindings in spec 009 are not in the public contract.
+- [Variables API](https://developers.figma.com/docs/plugins/api/figma-variables/): `setBoundVariableForPaint` takes a SolidPaint, a field, and a variable. There is no documented fourth gradient/index argument.
+- [Node boundVariables](https://developers.figma.com/docs/plugins/api/properties/nodes-boundvariables/): array values summarize bindings, including text ranges and component properties.
+- [Working with variables](https://developers.figma.com/docs/plugins/working-with-variables/): range-specific text setters are distinct from whole-node setters.
+- [Component properties](https://developers.figma.com/docs/plugins/working-with-component-properties/): definition and instance values can carry their own variable aliases.
+
+## Verification
+
+Baseline: existing branch `implement-remaining-specs`, clean working tree. `npm ci --ignore-scripts`, build, and TypeScript check passed. No production dependencies added. No network auto-update, commit, push, or publication is part of this run.
+
+Implemented shared reference enumeration, input/dependency validation, read-back verification, safe source deletion order, and a final synchronous audit. Styles and main components are updated before consumers to preserve inherited bindings. Unsupported text-range, component-property, prototype, and unexplained summary references stop before mutation. These are safe stops, not implemented replacement support.
+
+Automated verification currently passes 37 tests with Node's built-in test runner and the existing esbuild. The synthetic 10,000-node merge plus final scan ran in roughly 30 ms in the local test doubles; this is not a Figma performance claim. Build and TypeScript checks pass. Native fixture harness also type-checks against the locked Figma typings with the project's skipLibCheck setting. The final production build and `git diff --check` passed. An optional `--noUnusedLocals` probe flags the pre-existing, unchanged `rgbaToCSS` helper in `src/ui/picker.ts`; that flag is not a configured project check and is not treated as a merge-safety blocker.
+
+Commands:
+
+```sh
+npm test
+npm run typecheck
+npm run build
+node scripts/build-qa.mjs
+```
+
+The native harness is `tests/figma-qa.ts`; it imports the production scan/merge modules, builds to `/private/tmp/variable-merge-native-qa/manifest.json`, and refuses to run unless the document is empty and named exactly `Disposable - Variable Merge QA - 2026-10-16`. It covers sparse fills, multiple strokes, four gradient types, paint/effect/grid styles, scalar/grid bindings, aliases, style attachment, components/instances, and text-range safe stop. No original user document is opened or modified by the harness. Native execution passed the ten checks listed below. The harness can reopen its saved report without rerunning merges. Its original saved report retains the unbound-paint assertion mismatch; the viewer rechecks the actual paint read-only and explains Figma's normalization.
+
+### Independent safety review
+
+A separate read-only reviewer found two deletion gaps beyond the locked typings: nested aliases in `VariableComposedColor` and `ExtendedVariableCollection.variableOverrides`. Both were reproduced red-first and are now conservative safe stops; nested dependencies also participate in keep-cycle validation and source deletion ordering. The reviewer rechecked eight in-memory cases, including references introduced during replacement, and closed both findings with no new deletion gap in that bounded review. Stable rechecked source hash prefixes: replace `1cd6a4ce`, references `aa94c7b5` (before final whitespace/documentation-only edits).
+
+### Native Figma evidence
+
+Passing disposable fixture: [Disposable - Variable Merge QA - 2026-10-16](https://www.figma.com/design/D8yVCFd4txEoDd8uvZkYWB).
+
+- Color merge: 15 verified replacements, 1 deleted source, no warnings. Preview inventory was 13 node references, 2 style references, and 1 alias; a style-consumer reference updated through its owner and was not counted as an additional write.
+- Final scan: no deleted source IDs remained in node, style, or variable aliases.
+- Four gradient types: all three stop bindings point to the keep variable; canvas renders the keep green with preserved 0.8 paint opacity.
+- Sparse fill: unbound first fill stayed RGB approximately `(0.8, 0.8, 0.8)` with `boundVariables: {}`. Initial assertion incorrectly expected the binding property to be absent. A read-only recheck corrected the assertion; it did not re-execute a merge.
+- Both strokes use the keep variable; semantic alias also points to keep.
+- The paint-style consumer remains attached to its style.
+- Scalar width, grid payload, and grid style: 3 replacements, 1 deletion, no warnings.
+- Main component and instances: 2 actual writes, 1 deletion, no warnings; all instance references resolve to keep.
+- Unsupported mixed text range: 0 writes, 0 deletions, explicit unsupported-reference warning; the source variable remains.
+
+Small color fixture timing was 30 ms for merge plus the subsequent scan/checks. This is not the 10,000-layer performance acceptance test.
+
+Generated evidence is retained locally under `qa/runs/2026-10-16/` (ignored by Git): native report AX text, report screenshot, canvas screenshot, setup-attempt screenshot, original red tests, composed-value red tests, final green tests, and the exact native plugin bundle/manifest under `native-plugin/`. Full path: `/Users/jason/Projects/figma-plugins/variable-change-o-matic/qa/runs/2026-10-16/`.
+
+The first disposable file [setup attempt 1](https://www.figma.com/design/f2Jq48aUeLU4gWPg8UuXRK) is retained with that suffix. Figma rejected the prototype reaction fixture before report generation; no earlier assertions from that attempt are claimed as passed. The one fresh retry used a valid text-range fixture. No existing user document was selected for writes; all mutation occurred in newly created empty, exact-name guarded drafts. Existing user tabs were left intact and Figma returned to its original Home tab. This establishes the scoped operation boundary, not a content-hash audit of unrelated files.
+
+Remaining acceptance gaps: range-specific typography/fills, component-property, composed-color and extension-override replacement; prototype updates; full instance/variant/nested matrix; real Figma 10,000-layer timing and responsiveness; alias-name tooltips. Published-library references in other files cannot be enumerated by this local-file plugin. Source deletion is restricted to local variables; this run does not claim cross-file library safety.

@@ -1,2 +1,5 @@
 node_modules/
 dist/
+
+# Generated native QA evidence and test logs
+/qa/runs/

@@ -1,6 +1,9 @@
 # 010: CRITICAL - Fix Array Property Binding Replacement
 
-## Status: TODO
+## Status: PARTIAL — supported arrays fixed; unsupported references stop safely
+
+> Current reconciliation (2026-10-16): Paints, effects, layout grids, and their local styles use payload-level bindings. Compact node summary arrays are not treated as indices. Text-range and component-property references remain a deliberate safe stop; this does not claim full replacement support for every array.
+> The remaining description and pseudocode below are the original backlog record, not current implementation evidence.
 
 ## Priority: P0 (Blocker)
 

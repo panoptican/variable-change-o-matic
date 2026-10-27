@@ -15,68 +15,36 @@ function sendVariables() {
   postToUI({ type: "variables-loaded", collections });
 }
 
-function validateVariablesExist(keepId: string, mergeIds: string[]): { valid: true } | { valid: false; message: string } {
-  const keepVar = figma.variables.getVariableById(keepId);
-  if (!keepVar) {
-    return { valid: false, message: "Keep variable no longer exists. It may have been deleted." };
-  }
-
-  const missingMergeVars: string[] = [];
-  const typeMismatchVars: string[] = [];
-
-  for (const id of mergeIds) {
-    const mergeVar = figma.variables.getVariableById(id);
-    if (!mergeVar) {
-      missingMergeVars.push(id);
-    } else if (mergeVar.resolvedType !== keepVar.resolvedType) {
-      typeMismatchVars.push(`"${mergeVar.name}" (${mergeVar.resolvedType})`);
-    }
-  }
-
-  if (missingMergeVars.length > 0) {
-    return { 
-      valid: false, 
-      message: `${missingMergeVars.length} merge variable(s) no longer exist. They may have been deleted.` 
-    };
-  }
-
-  if (typeMismatchVars.length > 0) {
-    return { 
-      valid: false, 
-      message: `Type mismatch: cannot merge ${typeMismatchVars.join(", ")} into ${keepVar.resolvedType} variable "${keepVar.name}"` 
-    };
-  }
-
-  return { valid: true };
-}
+let operationInProgress = false;
 
 figma.ui.onmessage = async (msg: MessageToMain) => {
+  if (operationInProgress && (msg.type === "scan-references" || msg.type === "execute-merge")) return;
   if (msg.type === "ping") {
     postToUI({ type: "pong" });
   } else if (msg.type === "refresh-variables") {
     sendVariables();
   } else if (msg.type === "scan-references") {
+    operationInProgress = true;
     try {
       const result = await scanFile((scanned, total) => {
         postToUI({ type: "progress-update", operation: "scan", scanned, total });
       });
       const filteredNodes: Record<string, number> = {};
       const filteredAliases: Record<string, number> = {};
+      const filteredStyles: Record<string, number> = {};
       for (const id of msg.variableIds) {
         filteredNodes[id] = result.nodeBindings.get(id) || 0;
         filteredAliases[id] = result.variableAliases.get(id) || 0;
+        filteredStyles[id] = result.styleBindings.get(id) || 0;
       }
-      postToUI({ type: "scan-complete", nodeBindings: filteredNodes, variableAliases: filteredAliases });
+      postToUI({ type: "scan-complete", nodeBindings: filteredNodes, styleBindings: filteredStyles, variableAliases: filteredAliases });
     } catch (e) {
       postToUI({ type: "error", message: `Scan failed: ${e}` });
+    } finally {
+      operationInProgress = false;
     }
   } else if (msg.type === "execute-merge") {
-    const validation = validateVariablesExist(msg.keepId, msg.mergeIds);
-    if (!validation.valid) {
-      postToUI({ type: "execution-error", message: validation.message });
-      return;
-    }
-
+    operationInProgress = true;
     try {
       const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total) => {
         postToUI({ type: "progress-update", operation: "replace", scanned, total });
@@ -84,7 +52,9 @@ figma.ui.onmessage = async (msg: MessageToMain) => {
       postToUI({ type: "replace-complete", ...result });
       sendVariables();
     } catch (e) {
-      postToUI({ type: "error", message: `Merge failed: ${e}` });
+      postToUI({ type: "execution-error", message: `Merge failed: ${e}` });
+    } finally {
+      operationInProgress = false;
     }
   }
 };

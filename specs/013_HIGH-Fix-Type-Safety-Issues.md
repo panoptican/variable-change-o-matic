@@ -1,6 +1,9 @@
 # 013: HIGH - Fix Type Safety Issues
 
-## Status: TODO
+## Status: PARTIAL — merge path typed and checked
+
+> Current reconciliation (2026-10-16): The merge path no longer uses as any. Shared typed reference enumeration replaces incorrect paint/gradient guards; official locked typings validate the source. Older loader/picker code is outside this bounded safety pass. See merge-safety-verification.md.
+> The remaining description and pseudocode below are the original backlog record, not current implementation evidence.
 
 ## Priority: P1 (High)
 

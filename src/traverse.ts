@@ -1,68 +1,39 @@
-/**
- * Shared node traversal utility used by both scan and replace engines.
- * Walks all nodes across all pages in the file.
- */
-
+/** Shared traversal, including hidden instance descendants on every page. */
 export interface ProgressCallback {
   (scanned: number, total: number): void;
 }
 
-export async function walkAllNodes(
-  visitor: (node: SceneNode) => void,
-  onProgress?: ProgressCallback
-): Promise<void> {
+export function* allNodes(): Generator<SceneNode> {
+  const previous = figma.skipInvisibleInstanceChildren;
   figma.skipInvisibleInstanceChildren = false;
-
-  const stack: SceneNode[] = [];
-  for (const page of figma.root.children) {
-    for (const child of page.children) {
-      stack.push(child);
-    }
-  }
-
-  const totalNodes = countTotalNodes(stack);
-  let scannedCount = 0;
-  let lastYieldTime = Date.now();
-
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    visitor(node);
-    scannedCount++;
-
-    if ("children" in node) {
-      for (let i = (node as ChildrenMixin).children.length - 1; i >= 0; i--) {
-        stack.push((node as ChildrenMixin).children[i] as SceneNode);
+  try {
+    const stack: SceneNode[] = [];
+    for (const page of figma.root.children) stack.push(...page.children);
+    while (stack.length) {
+      const node = stack.pop()!;
+      yield node;
+      if ('children' in node) {
+        for (let index = node.children.length - 1; index >= 0; index--) stack.push(node.children[index]);
       }
     }
-
-    if (Date.now() - lastYieldTime > 16) {
-      if (onProgress) {
-        onProgress(scannedCount, totalNodes);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      lastYieldTime = Date.now();
-    }
-  }
-
-  if (onProgress) {
-    onProgress(scannedCount, totalNodes);
+  } finally {
+    figma.skipInvisibleInstanceChildren = previous;
   }
 }
 
-function countTotalNodes(initialStack: SceneNode[]): number {
-  let count = 0;
-  const stack = [...initialStack];
-
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    count++;
-
-    if ("children" in node) {
-      for (const child of (node as ChildrenMixin).children) {
-        stack.push(child as SceneNode);
-      }
+export async function walkAllNodes(visitor: (node: SceneNode) => void, onProgress?: ProgressCallback): Promise<void> {
+  let total = 0;
+  for (const _node of allNodes()) total++;
+  let scanned = 0;
+  let lastYield = Date.now();
+  for (const node of allNodes()) {
+    visitor(node);
+    scanned++;
+    if (Date.now() - lastYield > 16) {
+      onProgress?.(scanned, total);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      lastYield = Date.now();
     }
   }
-
-  return count;
+  onProgress?.(scanned, total);
 }
