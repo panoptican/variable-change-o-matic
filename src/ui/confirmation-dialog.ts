@@ -57,11 +57,8 @@ export function showConfirmation(options: ConfirmationOptions): Promise<boolean>
     overlay.appendChild(dialog);
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        destroy();
-        resolve(true);
-      } else if (e.key === "Escape") {
+      // Enter belongs to the focused button's native activation, not the dialog.
+      if (e.key === "Escape") {
         e.preventDefault();
         destroy();
         resolve(false);
@@ -83,6 +80,6 @@ export function showConfirmation(options: ConfirmationOptions): Promise<boolean>
     }
 
     document.body.appendChild(overlay);
-    confirmBtn.focus();
+    (destructive ? cancelBtn : confirmBtn).focus();
   });
 }

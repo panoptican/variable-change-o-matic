@@ -39,6 +39,7 @@ function fixture(nodes: any[] = [], styles: any[] = []) {
   const source = variable('source');
   const api = {
     mixed: Symbol('mixed'), skipInvisibleInstanceChildren: true,
+    commitUndo() {},
     root: { children: [{ children: nodes }] },
     variables: {
       getVariableById: (id: string) => variables.get(id) ?? null,
@@ -414,4 +415,82 @@ test('nested aliases inside source values stop before deletion ordering can miss
   const result = await executeMerge('keep', ['source', 'second']);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
+});
+
+// These snapshots model commitUndo boundaries; live Figma Undo still needs a hand pass.
+test('each merge brackets its writes separately from earlier and intervening plugin edits', async () => {
+  const first = paintNode();
+  const second = { ...paintNode(), id: 'second-node', fills: [solid('second')] };
+  const f = fixture([first, second]);
+  f.variable('second');
+  let otherPluginValue = 'earlier edit';
+  const snapshots: any[] = [];
+  f.api.commitUndo = () => { snapshots.push({
+    first: structuredClone(first.fills), second: structuredClone(second.fills),
+    variables: [...f.variables.keys()], otherPluginValue,
+  }); };
+  await executeMerge('keep', ['source']);
+  otherPluginValue = 'intervening edit';
+  await executeMerge('keep', ['second']);
+  assert.equal(snapshots.length, 4);
+  assert.deepEqual(snapshots[0].first, [solid('source')]);
+  assert.deepEqual(snapshots[1].first, [solid('keep')]);
+  assert.equal(snapshots[1].variables.includes('source'), false);
+  // The state before the last merge retains the first merge and the other plugin edit.
+  assert.deepEqual(snapshots[2].first, [solid('keep')]);
+  assert.deepEqual(snapshots[2].second, [solid('second')]);
+  assert.equal(snapshots[2].variables.includes('source'), false);
+  assert.equal(snapshots[2].variables.includes('second'), true);
+  assert.equal(snapshots[2].otherPluginValue, 'intervening edit');
+  assert.deepEqual(snapshots[3].second, [solid('keep')]);
+  assert.equal(snapshots[3].variables.includes('second'), false);
+});
+
+test('partial replacement is committed even when another rewrite fails', async () => {
+  const good = paintNode();
+  const bad = { ...paintNode(), id: 'bad', fills: [solid('second')] };
+  const f = fixture([bad, good]);
+  f.variable('second');
+  const snapshots: any[] = [];
+  f.api.commitUndo = () => { snapshots.push(structuredClone(good.fills)); };
+  const normal = f.api.variables.setBoundVariableForPaint;
+  f.api.variables.setBoundVariableForPaint = (paint: any, field: string, value: any) => {
+    if (paint.boundVariables.color.id === 'second') throw new Error('refused');
+    return normal(paint, field, value);
+  };
+  const result = await executeMerge('keep', ['source', 'second']);
+  assert.equal(result.replacedCount, 1);
+  assert.equal(result.deletedCount, 0);
+  assert.deepEqual(snapshots, [[solid('source')], [solid('keep')]]);
+});
+
+test('unexpected failure after a write still closes the undo boundary', async () => {
+  const node = paintNode();
+  const f = fixture([node]);
+  const snapshots: any[] = [];
+  f.api.commitUndo = () => { snapshots.push(structuredClone(node.fills)); };
+  const normal = f.api.variables.setBoundVariableForPaint;
+  f.api.variables.setBoundVariableForPaint = (paint: any, field: string, value: any) => {
+    const updated = normal(paint, field, value);
+    // Force warning/reporting itself to fail, outside the usual recovery paths.
+    f.source.remove = () => { throw new Error('remove failed'); };
+    return updated;
+  };
+  const warn = console.warn;
+  console.warn = () => { throw new Error('logging failed'); };
+  try {
+    await assert.rejects(executeMerge('keep', ['source']), /logging failed/);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(snapshots, [[solid('source')], [solid('keep')]]);
+});
+
+test('validation rejection and unsupported safe stops create no mutation undo step', async () => {
+  const f = fixture([{ id: 'text', name: 'Text', type: 'TEXT', boundVariables: { fontSize: [alias('source')] } }]);
+  let commits = 0;
+  f.api.commitUndo = () => { commits++; };
+  await assert.rejects(executeMerge('keep', ['missing']));
+  await executeMerge('keep', ['source']);
+  assert.equal(commits, 0);
 });

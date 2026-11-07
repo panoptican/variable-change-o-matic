@@ -92,43 +92,51 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     return result;
   }
 
-  for (const ref of targets) {
-    try {
-      const current = ref.read();
-      // A main component/style change may already have updated an inherited reference.
-      if (isBoundVariableAlias(current) && current.id === keepId) continue;
-      if (!isBoundVariableAlias(current) || current.id !== ref.id) throw new Error('Binding changed since inspection');
-      ref.replace!(initial.keep);
-      const updated = ref.read();
-      if (!isBoundVariableAlias(updated) || updated.id !== keepId) throw new Error('Replacement could not be verified');
-      result.replacedCount++;
-      result.replacedPerVariable[ref.id] = (result.replacedPerVariable[ref.id] ?? 0) + 1;
-    } catch (error) {
-      warn(`${ref.location}: ${error}`);
-    }
-  }
-
+  // Isolate this merge from earlier plugin writes. Inspection/safe stops do not
+  // mutate the file, so begin the undo step only immediately before replacement.
+  figma.commitUndo();
   try {
-    const validated = validateMerge(keepId, sourceIds);
-    // No await or progress callback between this full audit and deletion.
-    const remaining: VariableReference[] = [];
-    for (const node of allNodes()) remaining.push(...nodeReferences(node).filter(ref => sourceSet.has(ref.id)));
-    remaining.push(...styleReferences().filter(ref => sourceSet.has(ref.id)), ...aliasReferences(sourceSet).filter(ref => sourceSet.has(ref.id)));
-    for (const ref of remaining) warn(`${ref.location}: still references source "${ref.id}".`);
-    if (!result.warnings.length) {
-      for (const variable of validated.deletionOrder) {
-        try {
-          variable.remove();
-          result.deletedCount++;
-        } catch (error) {
-          warn(`Could not delete "${variable.name}": ${error}. Remaining source variables were retained.`);
-          break;
-        }
+    for (const ref of targets) {
+      try {
+        const current = ref.read();
+        // A main component/style change may already have updated an inherited reference.
+        if (isBoundVariableAlias(current) && current.id === keepId) continue;
+        if (!isBoundVariableAlias(current) || current.id !== ref.id) throw new Error('Binding changed since inspection');
+        ref.replace!(initial.keep);
+        const updated = ref.read();
+        if (!isBoundVariableAlias(updated) || updated.id !== keepId) throw new Error('Replacement could not be verified');
+        result.replacedCount++;
+        result.replacedPerVariable[ref.id] = (result.replacedPerVariable[ref.id] ?? 0) + 1;
+      } catch (error) {
+        warn(`${ref.location}: ${error}`);
       }
     }
-  } catch (error) {
-    warn(`Could not verify the completed merge: ${error}. Source variables were retained.`);
+
+    try {
+      const validated = validateMerge(keepId, sourceIds);
+      // No await or progress callback between this full audit and deletion.
+      const remaining: VariableReference[] = [];
+      for (const node of allNodes()) remaining.push(...nodeReferences(node).filter(ref => sourceSet.has(ref.id)));
+      remaining.push(...styleReferences().filter(ref => sourceSet.has(ref.id)), ...aliasReferences(sourceSet).filter(ref => sourceSet.has(ref.id)));
+      for (const ref of remaining) warn(`${ref.location}: still references source "${ref.id}".`);
+      if (!result.warnings.length) {
+        for (const variable of validated.deletionOrder) {
+          try {
+            variable.remove();
+            result.deletedCount++;
+          } catch (error) {
+            warn(`Could not delete "${variable.name}": ${error}. Remaining source variables were retained.`);
+            break;
+          }
+        }
+      }
+    } catch (error) {
+      warn(`Could not verify the completed merge: ${error}. Source variables were retained.`);
+    }
+    if (result.warnings.length && result.deletedCount === 0) warn('No source variables were deleted. Successful replacements remain; use Undo to revert them or resolve the warnings and retry.');
+    return result;
+  } finally {
+    // Partial replacements and exceptional exits must also be undoable alone.
+    figma.commitUndo();
   }
-  if (result.warnings.length && result.deletedCount === 0) warn('No source variables were deleted. Successful replacements remain; use Undo to revert them or resolve the warnings and retry.');
-  return result;
 }
