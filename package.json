@@ -3,14 +3,36 @@
   "version": "1.0.0",
   "description": "Figma plugin for bulk variable consolidation",
   "scripts": {
-    "build": "node build.mjs",
-    "dev": "node build.mjs --watch",
+    "build": "build-figma-plugin --typecheck --minify",
+    "dev": "build-figma-plugin --typecheck --watch",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@create-figma-plugin/build": "^4.0.3",
+    "@create-figma-plugin/tsconfig": "^4.0.3",
     "@figma/plugin-typings": "^1.100.0",
     "esbuild": "^0.24.0",
     "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "@create-figma-plugin/ui": "^4.0.3",
+    "@create-figma-plugin/utilities": "^4.0.3",
+    "preact": "^10.29.8"
+  },
+  "figma-plugin": {
+    "editorType": [
+      "figma"
+    ],
+    "id": "variable-change-o-matic",
+    "name": "Variable Change-o-Matic",
+    "api": "1.0.0",
+    "main": "src/code.ts",
+    "ui": "src/ui.tsx",
+    "networkAccess": {
+      "allowedDomains": [
+        "none"
+      ]
+    }
   }
 }

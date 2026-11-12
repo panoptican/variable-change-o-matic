@@ -1,0 +1,196 @@
+/* Custom pieces the component library doesn't cover. Colors are Figma theme tokens. */
+
+.selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-4) var(--space-8) var(--space-8);
+  border: var(--border-width-1) solid var(--figma-color-border);
+  border-radius: var(--border-radius-6);
+}
+
+.selectedInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.truncate {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-4) 2px var(--space-8);
+  border-radius: var(--border-radius-12);
+  background: var(--figma-color-bg-secondary);
+  color: var(--figma-color-text);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+}
+
+.chipRemove {
+  display: flex;
+  padding: 0;
+  background: none;
+  color: var(--figma-color-icon-secondary);
+  cursor: pointer;
+}
+
+.chipRemove:hover {
+  color: var(--figma-color-icon);
+}
+
+.preview {
+  padding: var(--space-12) var(--space-8);
+  border-radius: var(--border-radius-6);
+  background: var(--figma-color-bg-secondary);
+}
+
+.previewRow {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.previewName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewCount {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.previewTotal {
+  padding-top: var(--space-8);
+  border-top: var(--border-width-1) solid var(--figma-color-border);
+}
+
+/* Danger message box. The library's Banner only has success and warning variants. */
+.danger {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--border-radius-6);
+  background: var(--figma-color-bg-danger-tertiary);
+  color: var(--figma-color-text);
+  overflow-wrap: break-word;
+}
+
+.dangerIcon {
+  flex: 0 0 16px;
+  color: var(--figma-color-icon-danger);
+}
+
+.dangerBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.dangerTitle {
+  color: var(--figma-color-text-danger);
+}
+
+.centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 48px var(--space-16);
+  text-align: center;
+}
+
+.loading {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* Picker */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-height: 400px;
+}
+
+.pickerSearch {
+  border-bottom: var(--border-width-1) solid var(--figma-color-border);
+}
+
+.pickerList {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--space-4);
+}
+
+.pickerHeader {
+  padding: var(--space-8) var(--space-12) var(--space-4) var(--space-16);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.pickerRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.swatch {
+  flex: 0 0 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--figma-color-border);
+}
+
+.typeBadge {
+  flex-shrink: 0;
+  padding: 0 var(--space-4);
+  border-radius: 3px;
+  background: var(--figma-color-bg-secondary);
+  color: var(--figma-color-text-secondary);
+  font-size: 9px;
+  font-weight: var(--font-weight-bold);
+}
+
+.pickerName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pickerValue {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--figma-color-text-secondary);
+}
+
+.pickerEmpty {
+  padding: var(--space-24);
+}
+
+.pickerFooter {
+  padding: var(--space-8);
+  border-top: var(--border-width-1) solid var(--figma-color-border);
+}

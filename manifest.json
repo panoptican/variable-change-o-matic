@@ -1,11 +1,1 @@
-{
-  "name": "Variable Change-o-Matic",
-  "id": "variable-change-o-matic",
-  "api": "1.0.0",
-  "main": "dist/code.js",
-  "ui": "dist/ui.html",
-  "editorType": ["figma"],
-  "networkAccess": {
-    "allowedDomains": ["none"]
-  }
-}
+{"api":"1.0.0","editorType":["figma"],"id":"variable-change-o-matic","name":"Variable Change-o-Matic","main":"build/main.js","ui":"build/ui.js","networkAccess":{"allowedDomains":["none"]}}

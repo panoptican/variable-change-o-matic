@@ -3,3 +3,5 @@ dist/
 
 # Generated native QA evidence and test logs
 /qa/runs/
+build/
+*.css.d.ts
