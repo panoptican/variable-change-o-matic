@@ -19,7 +19,7 @@ let operationInProgress = false;
 // create-figma-plugin calls this default export when the plugin runs.
 export default function () {
   // showUI turns on themeColors by default, so --figma-color-* tokens follow light and dark mode.
-  showUI({ width: 320, height: 480 });
+  showUI({ width: 640, height: 480 });
 
   figma.ui.onmessage = async (msg: MessageToMain) => {
     if (operationInProgress && (msg.type === "scan-references" || msg.type === "execute-merge")) return;
