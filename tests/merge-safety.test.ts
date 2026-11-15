@@ -558,12 +558,26 @@ test('layers without bindings never have their name read', async () => {
   assert.match(scan.inspection.refs[0].location, /^Node "Swatch" \(node\)\.fills/);
 });
 
-test('effects and layout grids are not read when the binding summary lists none', async () => {
+test('paints, effects and layout grids are not read when the binding summary lists none', async () => {
   // A getter summary, so the fixture does not derive one by reading effects itself.
   const node: any = { id: 'n', name: 'Card', type: 'FRAME', get boundVariables() { return { width: alias('source') }; },
+    get fills(): any { throw new Error('fills read'); }, get strokes(): any { throw new Error('strokes read'); },
     get effects(): any { throw new Error('effects read'); }, get layoutGrids(): any { throw new Error('grids read'); } };
   fixture([node]);
   const scan = await scanFile();
   assert.equal(scan.nodeBindings.get('source'), 1);
   assert.deepEqual(scan.unreadable, []);
+});
+
+test('a gradient listed in the summary is still read and replaced stop by stop', async () => {
+  const node: any = { id: 'g', name: 'Gradient', type: 'RECTANGLE',
+    fills: [{ type: 'GRADIENT_LINEAR', gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [
+      { position: 0, color: { r: 0, g: 0, b: 0, a: 1 }, boundVariables: { color: alias('source') } },
+      { position: 1, color: { r: 1, g: 1, b: 1, a: 1 } }] }] };
+  fixture([node]);
+  const scan = await scanFile();
+  assert.equal(scan.nodeBindings.get('source'), 1);
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.deletedCount, 1);
+  assert.equal(node.fills[0].gradientStops[0].boundVariables.color.id, 'keep');
 });

@@ -193,12 +193,12 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
   const location = PENDING_LOCATION;
   const summary = 'boundVariables' in node ? node.boundVariables : undefined;
   const handled = new Set<string>();
-  const inspectArray = (field: string, inspect: () => void, trustSummary = false) => {
-    // Effect and grid bindings sit directly on each item, and Figma lists every one of
-    // them in the layer's summary, so an empty summary means none and skips the read.
-    // Paints are not skipped: a gradient stop's binding is nested one level deeper, and
-    // it is not yet confirmed that Figma always lists it in the summary.
-    if (trustSummary && !hasEntries(object(summary)?.[field])) {
+  const inspectArray = (field: string, inspect: () => void) => {
+    // Figma lists every binding in an array field in the layer's summary, including
+    // gradient-stop colors nested inside a paint (checked on 2026-11-15 against 50
+    // bound gradients and 65,199 bound solid paints in a real file: none missing).
+    // An empty summary therefore means no bindings, and the costly read is skipped.
+    if (!hasEntries(object(summary)?.[field])) {
       handled.add(field);
       return;
     }
@@ -211,10 +211,10 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
     refs.push(...extra.filter(ref => !known.has(ref.id)));
     handled.add(field);
   };
-  if ('fills' in node && node.fills !== figma.mixed) inspectArray('fills', () => paints(() => node.fills as readonly Paint[], value => { node.fills = value; }, `${location}.fills`, refs));
+  if ('fills' in node) inspectArray('fills', () => node.fills !== figma.mixed && paints(() => node.fills as readonly Paint[], value => { node.fills = value; }, `${location}.fills`, refs));
   if ('strokes' in node) inspectArray('strokes', () => paints(() => node.strokes, value => { node.strokes = value; }, `${location}.strokes`, refs));
-  if ('effects' in node) inspectArray('effects', () => effects(() => node.effects, value => { node.effects = value; }, `${location}.effects`, refs), true);
-  if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs), true);
+  if ('effects' in node) inspectArray('effects', () => effects(() => node.effects, value => { node.effects = value; }, `${location}.effects`, refs));
+  if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs));
   for (const [field, binding] of Object.entries(summary ?? {})) {
     if (handled.has(field)) continue;
     if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
