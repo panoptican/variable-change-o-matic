@@ -21,13 +21,14 @@ import {
 } from "@create-figma-plugin/ui";
 import type { MessageToMain, MessageToUI } from "./messages";
 import type { PluginCollection, PluginVariable, VariableResolvedType } from "./types";
+import type { ProgressDetail } from "./traverse";
 import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
 import styles from "./ui/styles.css";
 
 type Counts = { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number> };
 type MergeResult = { replacedCount: number; deletedCount: number; warnings: string[] };
-type Progress = { operation: string; scanned: number; total: number };
+type Progress = { operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
 type PickerRequest = {
   collections: PluginCollection[];
   mode: "single" | "multi";
@@ -54,6 +55,7 @@ function Plugin() {
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [executionError, setExecutionError] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
+  const [cancelRequested, setCancelRequested] = useState(false);
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
@@ -62,7 +64,10 @@ function Plugin() {
       if (msg.type === "variables-loaded") {
         setCollections(msg.collections);
       } else if (msg.type === "progress-update") {
-        setProgress({ operation: msg.operation, scanned: msg.scanned, total: msg.total });
+        setProgress({ operation: msg.operation, scanned: msg.scanned, total: msg.total, detail: msg.detail });
+      } else if (msg.type === "scan-canceled") {
+        setProgress(null);
+        setIsLoading(false);
       } else if (msg.type === "scan-complete") {
         setProgress(null);
         setPreviewCounts({ nodeBindings: msg.nodeBindings, styleBindings: msg.styleBindings, variableAliases: msg.variableAliases });
@@ -111,6 +116,9 @@ function Plugin() {
   function preview() {
     setIsLoading(true);
     setInlineError(null);
+    setCancelRequested(false);
+    // Switch to the progress screen on the click, before main sends its first update.
+    setProgress({ operation: "scan", scanned: 0, total: 0 });
     postToMain({ type: "scan-references", variableIds: mergeVars.map((v) => v.id) });
   }
 
@@ -129,6 +137,7 @@ function Plugin() {
       if (!confirmed) return;
     }
     setIsLoading(true);
+    setProgress({ operation: "replace", scanned: 0, total: 0 });
     postToMain({ type: "execute-merge", keepId: keepVar.id, mergeIds: mergeVars.map((v) => v.id) });
   }
 
@@ -149,7 +158,20 @@ function Plugin() {
 
   let body: ComponentChildren;
   if (progress) {
-    body = <ProgressView progress={progress} />;
+    body = (
+      <ProgressView
+        progress={progress}
+        cancelRequested={cancelRequested}
+        onCancel={
+          progress.operation === "scan"
+            ? () => {
+                setCancelRequested(true);
+                postToMain({ type: "cancel-scan" });
+              }
+            : undefined
+        }
+      />
+    );
   } else if (executionError) {
     body = (
       <Stack space="small">
@@ -378,18 +400,64 @@ function ResultsView({ result, onReset }: { result: MergeResult; onReset: () => 
   );
 }
 
-function ProgressView({ progress }: { progress: Progress }) {
-  const verb = progress.operation === "scan" ? "Scanning" : "Replacing";
-  const message =
-    progress.total > 0
-      ? `${verb} nodes… ${progress.scanned}/${progress.total} (${Math.round((progress.scanned / progress.total) * 100)}%)`
-      : `${verb} nodes…`;
+const count = (n: number) => n.toLocaleString();
+
+/**
+ * Progress arrives many times a second. Every line keeps one height and one place
+ * whatever it says, so nothing jumps and Cancel stays under the pointer.
+ */
+function ProgressView({
+  progress,
+  cancelRequested,
+  onCancel,
+}: {
+  progress: Progress;
+  cancelRequested: boolean;
+  onCancel?: () => void;
+}) {
+  const { detail, scanned, total } = progress;
+  const title = progress.operation === "scan" ? "Finding references" : "Checking layers before merging";
+  let copy = "Starting…";
+  let where = "";
+  let fraction = 0;
+  if (detail?.phase === "collecting") {
+    copy = `Gathering layers · page ${detail.pageIndex + 1} of ${detail.pageCount}` + (total ? ` · ${count(total)} so far` : "");
+    where = detail.pageName;
+    // Gathering is the quick first pass; give it the first tenth of the bar.
+    fraction = (detail.pageIndex / Math.max(detail.pageCount, 1)) * 0.1;
+  } else if (detail?.phase === "inspecting" && total > 0) {
+    const percent = Math.round((scanned / total) * 100);
+    copy = `Checking ${count(scanned)} of ${count(total)} layers · ${percent}%`;
+    where = detail.pageCount > 1 ? `${detail.pageName} · page ${detail.pageIndex + 1} of ${detail.pageCount}` : detail.pageName;
+    fraction = 0.1 + (scanned / total) * 0.9;
+  }
   return (
-    <div class={styles.centered}>
+    <div class={styles.progress}>
       <LoadingIndicator />
-      <Text align="center" numeric>
-        <Muted>{message}</Muted>
+      <Text align="center">
+        <Bold>{title}</Bold>
       </Text>
+      <div
+        class={styles.progressTrack}
+        role="progressbar"
+        aria-label={title}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(fraction * 100)}
+      >
+        <div class={styles.progressFill} style={{ width: `${fraction * 100}%` }} />
+      </div>
+      <div class={styles.progressLine}>
+        <Muted>{copy}</Muted>
+      </div>
+      <div class={styles.progressLine} title={where}>
+        <Muted>{where}</Muted>
+      </div>
+      {onCancel && (
+        <Button secondary disabled={cancelRequested} onClick={onCancel}>
+          {cancelRequested ? "Canceling…" : "Cancel"}
+        </Button>
+      )}
     </div>
   );
 }

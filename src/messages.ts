@@ -1,4 +1,5 @@
 import type { PluginCollection } from "./types";
+import type { ProgressDetail } from "./traverse";
 
 export type MessageToUI =
   | { type: "pong" }
@@ -7,10 +8,12 @@ export type MessageToUI =
   | { type: "replace-complete"; replacedCount: number; replacedPerVariable: Record<string, number>; deletedCount: number; warnings: string[] }
   | { type: "error"; message: string }
   | { type: "execution-error"; message: string }
-  | { type: "progress-update"; operation: string; scanned: number; total: number };
+  | { type: "scan-canceled" }
+  | { type: "progress-update"; operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
 
 export type MessageToMain =
   | { type: "ping" }
   | { type: "refresh-variables" }
   | { type: "scan-references"; variableIds: string[] }
+  | { type: "cancel-scan" }
   | { type: "execute-merge"; keepId: string; mergeIds: string[] };

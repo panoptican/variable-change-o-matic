@@ -121,6 +121,50 @@
   pointer-events: none;
 }
 
+/* Progress. Every line keeps one height so nothing moves while counts update. */
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  width: min(100%, 420px);
+  margin: 0 auto;
+  padding: 48px 0;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--figma-color-bg-tertiary);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--figma-color-bg-brand);
+  transition: width 120ms linear;
+}
+
+.progressLine {
+  width: 100%;
+  min-height: 16px;
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
+}
+
 /* Picker */
 
 .picker {

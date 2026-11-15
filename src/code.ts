@@ -1,6 +1,7 @@
 import type { MessageToMain, MessageToUI } from "./messages";
 import { loadVariables } from "./load-variables";
 import { scanFile } from "./scan";
+import { CanceledError, type CancelToken } from "./traverse";
 import { executeMerge } from "./replace";
 import { showUI } from "@create-figma-plugin/utilities";
 
@@ -15,6 +16,8 @@ function sendVariables() {
 }
 
 let operationInProgress = false;
+// The running preview, so a Cancel press can stop it at its next yield.
+let activeScan: CancelToken | null = null;
 
 // create-figma-plugin calls this default export when the plugin runs.
 export default function () {
@@ -23,16 +26,20 @@ export default function () {
 
   figma.ui.onmessage = async (msg: MessageToMain) => {
     if (operationInProgress && (msg.type === "scan-references" || msg.type === "execute-merge")) return;
-    if (msg.type === "ping") {
+    if (msg.type === "cancel-scan") {
+      if (activeScan) activeScan.canceled = true;
+    } else if (msg.type === "ping") {
       postToUI({ type: "pong" });
     } else if (msg.type === "refresh-variables") {
       sendVariables();
     } else if (msg.type === "scan-references") {
       operationInProgress = true;
+      const scan: CancelToken = { canceled: false };
+      activeScan = scan;
       try {
-        const result = await scanFile((scanned, total) => {
-          postToUI({ type: "progress-update", operation: "scan", scanned, total });
-        });
+        const result = await scanFile((scanned, total, detail) => {
+          postToUI({ type: "progress-update", operation: "scan", scanned, total, detail });
+        }, scan);
         const filteredNodes: Record<string, number> = {};
         const filteredAliases: Record<string, number> = {};
         const filteredStyles: Record<string, number> = {};
@@ -43,15 +50,17 @@ export default function () {
         }
         postToUI({ type: "scan-complete", nodeBindings: filteredNodes, styleBindings: filteredStyles, variableAliases: filteredAliases });
       } catch (e) {
-        postToUI({ type: "error", message: `Scan failed: ${e}` });
+        if (e instanceof CanceledError) postToUI({ type: "scan-canceled" });
+        else postToUI({ type: "error", message: `Scan failed: ${e}` });
       } finally {
+        activeScan = null;
         operationInProgress = false;
       }
     } else if (msg.type === "execute-merge") {
       operationInProgress = true;
       try {
-        const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total) => {
-          postToUI({ type: "progress-update", operation: "replace", scanned, total });
+        const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total, detail) => {
+          postToUI({ type: "progress-update", operation: "replace", scanned, total, detail });
         });
         postToUI({ type: "replace-complete", ...result });
         sendVariables();
