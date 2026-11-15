@@ -63,6 +63,8 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
   const warn = (message: string) => { result.warnings.push(message); console.warn(message); };
   const refs: VariableReference[] = [];
   const instanceRefs: VariableReference[] = [];
+  // A layer Figma will not fully read may hold a source binding we cannot see.
+  const unreadable = (location: string, error: unknown) => warn(`${location}: could not be read (${error}), so it may still use a source variable. Fix the layer in Figma and try again.`);
 
   try {
     await walkAllNodes(node => {
@@ -72,7 +74,7 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
         if (ancestor.type === 'INSTANCE') { insideInstance = true; break; }
         ancestor = ancestor.parent;
       }
-      (insideInstance ? instanceRefs : refs).push(...nodeReferences(node));
+      (insideInstance ? instanceRefs : refs).push(...nodeReferences(node, unreadable));
     }, onProgress);
     // Update owners first so inherited consumers are verified without creating overrides.
     refs.unshift(...styleReferences());
@@ -116,7 +118,7 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
       const validated = validateMerge(keepId, sourceIds);
       // No await or progress callback between this full audit and deletion.
       const remaining: VariableReference[] = [];
-      for (const node of allNodes()) remaining.push(...nodeReferences(node).filter(ref => sourceSet.has(ref.id)));
+      for (const node of allNodes()) remaining.push(...nodeReferences(node, unreadable).filter(ref => sourceSet.has(ref.id)));
       remaining.push(...styleReferences().filter(ref => sourceSet.has(ref.id)), ...aliasReferences(sourceSet).filter(ref => sourceSet.has(ref.id)));
       for (const ref of remaining) warn(`${ref.location}: still references source "${ref.id}".`);
       if (!result.warnings.length) {

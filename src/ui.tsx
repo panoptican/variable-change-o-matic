@@ -26,7 +26,7 @@ import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
 import styles from "./ui/styles.css";
 
-type Counts = { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number> };
+type Counts = { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number>; unreadable: string[] };
 type MergeResult = { replacedCount: number; deletedCount: number; warnings: string[] };
 type Progress = { operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
 type PickerRequest = {
@@ -70,7 +70,7 @@ function Plugin() {
         setIsLoading(false);
       } else if (msg.type === "scan-complete") {
         setProgress(null);
-        setPreviewCounts({ nodeBindings: msg.nodeBindings, styleBindings: msg.styleBindings, variableAliases: msg.variableAliases });
+        setPreviewCounts({ nodeBindings: msg.nodeBindings, styleBindings: msg.styleBindings, variableAliases: msg.variableAliases, unreadable: msg.unreadable });
         setIsLoading(false);
       } else if (msg.type === "replace-complete") {
         setProgress(null);
@@ -254,13 +254,14 @@ function Plugin() {
           )}
 
           {previewCounts && mergeVars.length > 0 && <PreviewTable vars={mergeVars} counts={previewCounts} />}
+          {previewCounts && previewCounts.unreadable.length > 0 && <UnreadableList locations={previewCounts.unreadable} />}
 
           {keepVar && mergeVars.length > 0 && (
             <Columns space="extraSmall">
               <Button secondary fullWidth onClick={preview}>
                 Preview
               </Button>
-              <Button danger fullWidth disabled={!previewCounts} onClick={merge}>
+              <Button danger fullWidth disabled={!previewCounts || previewCounts.unreadable.length > 0} onClick={merge}>
                 Merge
               </Button>
             </Columns>
@@ -363,6 +364,28 @@ function PreviewTable({ vars, counts }: { vars: PluginVariable[]; counts: Counts
         </div>
       </Stack>
     </div>
+  );
+}
+
+/**
+ * Layers Figma refused to read. Any of them could use a source variable, so merging
+ * is blocked until they are fixed; list enough to find them.
+ */
+function UnreadableList({ locations }: { locations: string[] }) {
+  const shown = locations.slice(0, 5);
+  return (
+    <Banner icon={<IconWarning16 />} variant="warning">
+      <Bold>{`${plural(locations.length, "layer")} couldn’t be read.`}</Bold>
+      {" They may use these variables, so Merge is off until they’re fixed in Figma, usually by resolving errors in their component set."}
+      <ul class={styles.unreadable}>
+        {shown.map((l, i) => (
+          <li key={i} title={l}>
+            {l}
+          </li>
+        ))}
+        {locations.length > shown.length && <li>{`…and ${locations.length - shown.length} more`}</li>}
+      </ul>
+    </Banner>
   );
 }
 

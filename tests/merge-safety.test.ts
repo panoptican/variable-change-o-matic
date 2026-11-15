@@ -494,3 +494,33 @@ test('validation rejection and unsupported safe stops create no mutation undo st
   await executeMerge('keep', ['source']);
   assert.equal(commits, 0);
 });
+
+test('an instance whose component set has errors is checked through its binding summary', async () => {
+  const instance: any = { id: 'broken', name: 'Broken instance', type: 'INSTANCE',
+    boundVariables: { componentProperties: { 'Show icon': alias('source') } },
+    get componentProperties(): any { throw new Error('in get_componentProperties: Component set for node has existing errors'); } };
+  fixture([instance]);
+  const scan = await scanFile();
+  assert.equal(scan.nodeBindings.get('source'), 1);
+  assert.deepEqual(scan.unreadable, []);
+  // The binding is found, and component property bindings are not safely replaceable, so merge stops untouched.
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.deletedCount, 0);
+  assert.match(result.warnings.join('\n'), /componentProperties/);
+});
+
+test('a layer Figma refuses to read is listed by preview and blocks the merge', async () => {
+  const unreadable: any = { id: 'bad', name: 'Bad layer', type: 'FRAME', get boundVariables(): any { throw new Error('existing errors'); } };
+  const node = paintNode();
+  const f = fixture([node, unreadable]);
+  const scan = await scanFile();
+  assert.equal(scan.nodeBindings.get('source'), 1);
+  assert.equal(scan.unreadable.length, 1);
+  assert.match(scan.unreadable[0], /Bad layer.*existing errors/);
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.replacedCount, 0);
+  assert.equal(result.deletedCount, 0);
+  assert.deepEqual(f.removed, []);
+  assert.deepEqual(node.fills, [solid('source')]);
+  assert.match(result.warnings.join('\n'), /Bad layer.*could not be read/);
+});

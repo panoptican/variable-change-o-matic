@@ -146,7 +146,27 @@ function grids(read: () => readonly LayoutGrid[], write: (value: LayoutGrid[]) =
   });
 }
 
-export function nodeReferences(node: SceneNode): VariableReference[] {
+/** Called for a layer whose bindings could not all be read, instead of aborting the walk. */
+export type UnreadableCallback = (location: string, error: unknown) => void;
+
+/**
+ * Every variable reference on one layer. Without `onUnreadable`, a read Figma refuses
+ * throws as before; with it, the layer is reported and the walk goes on. Callers must
+ * treat a reported layer as possibly holding any variable, and must not delete one.
+ */
+export function nodeReferences(node: SceneNode, onUnreadable?: UnreadableCallback): VariableReference[] {
+  if (!onUnreadable) return inspectNode(node);
+  try {
+    return inspectNode(node);
+  } catch (error) {
+    let location = node.id;
+    try { location = `Node "${node.name}" (${node.id})`; } catch { /* the id alone still finds it */ }
+    onUnreadable(location, error);
+    return [];
+  }
+}
+
+function inspectNode(node: SceneNode): VariableReference[] {
   const refs: VariableReference[] = [];
   const location = `Node "${node.name}" (${node.id})`;
   const summary = 'boundVariables' in node ? node.boundVariables : undefined;
@@ -176,7 +196,15 @@ export function nodeReferences(node: SceneNode): VariableReference[] {
   }
   // These references are outside node.boundVariables or only summarized there.
   if ('componentPropertyDefinitions' in node && (node.type !== 'COMPONENT' || node.parent?.type !== 'COMPONENT_SET')) unsupported(node.componentPropertyDefinitions, `${location}.componentPropertyDefinitions`, refs);
-  if ('componentProperties' in node) unsupported(node.componentProperties, `${location}.componentProperties`, refs);
+  if ('componentProperties' in node) {
+    try {
+      unsupported(node.componentProperties, `${location}.componentProperties`, refs);
+    } catch {
+      // Figma throws here for an instance whose component set has errors. Variables
+      // bound to its properties still appear in boundVariables.componentProperties,
+      // which the summary loop above has already recorded, so nothing is missed.
+    }
+  }
   if ('reactions' in node) unsupported(node.reactions, `${location}.reactions`, refs);
   return refs;
 }

@@ -48,7 +48,7 @@ export default function () {
           filteredAliases[id] = result.variableAliases.get(id) || 0;
           filteredStyles[id] = result.styleBindings.get(id) || 0;
         }
-        postToUI({ type: "scan-complete", nodeBindings: filteredNodes, styleBindings: filteredStyles, variableAliases: filteredAliases });
+        postToUI({ type: "scan-complete", nodeBindings: filteredNodes, styleBindings: filteredStyles, variableAliases: filteredAliases, unreadable: result.unreadable });
       } catch (e) {
         if (e instanceof CanceledError) postToUI({ type: "scan-canceled" });
         else postToUI({ type: "error", message: `Scan failed: ${e}` });
