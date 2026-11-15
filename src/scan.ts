@@ -2,24 +2,54 @@ import { walkAllNodes, type CancelToken, type ProgressCallback } from './travers
 import { aliasReferences, nodeReferences, styleReferences, type VariableReference } from './references';
 
 export type ReferenceCounts = Map<string, number>;
+
+/** Every layer binding in the file, as found by one full walk. */
+export interface NodeInspection {
+  /** References on layers outside instances. */
+  refs: VariableReference[];
+  /** References on instances and their descendants, which merge updates after their owners. */
+  instanceRefs: VariableReference[];
+  /** Layers whose bindings could not all be read; any of them may use any variable. */
+  unreadable: string[];
+}
+
 export interface ScanResult {
   nodeBindings: ReferenceCounts;
   styleBindings: ReferenceCounts;
   variableAliases: ReferenceCounts;
-  /** Layers whose bindings could not all be read; any of them may use any variable. */
   unreadable: string[];
+  /** Kept so a merge can reuse it while the document is unchanged. */
+  inspection: NodeInspection;
+}
+
+function isInsideInstance(node: SceneNode): boolean {
+  for (let ancestor: BaseNode | null = node; ancestor; ancestor = ancestor.parent) {
+    if (ancestor.type === 'INSTANCE') return true;
+  }
+  return false;
+}
+
+export async function inspectNodes(onProgress?: ProgressCallback, cancel?: CancelToken): Promise<NodeInspection> {
+  const inspection: NodeInspection = { refs: [], instanceRefs: [], unreadable: [] };
+  await walkAllNodes(node => {
+    const found = nodeReferences(node, (location, error) => inspection.unreadable.push(`${location}: ${error}`));
+    // Walking up the parents is costly, so only layers with references pay for it.
+    if (found.length) (isInsideInstance(node) ? inspection.instanceRefs : inspection.refs).push(...found);
+  }, onProgress, cancel);
+  return inspection;
 }
 
 export async function scanFile(onProgress?: ProgressCallback, cancel?: CancelToken): Promise<ScanResult> {
   const nodeBindings: ReferenceCounts = new Map();
   const styleBindings: ReferenceCounts = new Map();
   const variableAliases: ReferenceCounts = new Map();
-  const unreadable: string[] = [];
   const add = (refs: VariableReference[], counts: ReferenceCounts) => {
     for (const ref of refs) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
   };
-  await walkAllNodes(node => add(nodeReferences(node, (location, error) => unreadable.push(`${location}: ${error}`)), nodeBindings), onProgress, cancel);
+  const inspection = await inspectNodes(onProgress, cancel);
+  add(inspection.refs, nodeBindings);
+  add(inspection.instanceRefs, nodeBindings);
   add(styleReferences(), styleBindings);
   add(aliasReferences(), variableAliases);
-  return { nodeBindings, styleBindings, variableAliases, unreadable };
+  return { nodeBindings, styleBindings, variableAliases, unreadable: inspection.unreadable, inspection };
 }

@@ -439,8 +439,9 @@ function ProgressView({
   onCancel?: () => void;
 }) {
   const { detail, scanned, total } = progress;
-  const title = progress.operation === "scan" ? "Finding references" : "Checking layers before merging";
-  let copy = "Starting…";
+  const title = progress.operation === "scan" ? "Finding references" : "Merging variables";
+  // Merge sends no layer counts when it reuses Preview's results, only while it walks the file.
+  let copy = progress.operation === "scan" ? "Starting…" : "Replacing references, then checking the whole file…";
   let where = "";
   let fraction = 0;
   if (detail?.phase === "collecting") {

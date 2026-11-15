@@ -1,6 +1,6 @@
 import type { MessageToMain, MessageToUI } from "./messages";
 import { loadVariables } from "./load-variables";
-import { scanFile } from "./scan";
+import { scanFile, type NodeInspection } from "./scan";
 import { CanceledError, type CancelToken } from "./traverse";
 import { executeMerge } from "./replace";
 import { showUI } from "@create-figma-plugin/utilities";
@@ -18,11 +18,17 @@ function sendVariables() {
 let operationInProgress = false;
 // The running preview, so a Cancel press can stop it at its next yield.
 let activeScan: CancelToken | null = null;
+// Preview's full walk, reused by Merge while the document is unchanged. Any change,
+// including one from another editor or from the merge itself, clears it.
+let lastInspection: NodeInspection | null = null;
 
 // create-figma-plugin calls this default export when the plugin runs.
 export default function () {
   // showUI turns on themeColors by default, so --figma-color-* tokens follow light and dark mode.
   showUI({ width: 640, height: 480 });
+  figma.on("documentchange", () => {
+    lastInspection = null;
+  });
 
   figma.ui.onmessage = async (msg: MessageToMain) => {
     if (operationInProgress && (msg.type === "scan-references" || msg.type === "execute-merge")) return;
@@ -40,6 +46,7 @@ export default function () {
         const result = await scanFile((scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "scan", scanned, total, detail });
         }, scan);
+        lastInspection = result.inspection;
         const filteredNodes: Record<string, number> = {};
         const filteredAliases: Record<string, number> = {};
         const filteredStyles: Record<string, number> = {};
@@ -59,9 +66,11 @@ export default function () {
     } else if (msg.type === "execute-merge") {
       operationInProgress = true;
       try {
+        const reuse = lastInspection ?? undefined;
+        lastInspection = null;
         const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "replace", scanned, total, detail });
-        });
+        }, reuse);
         postToUI({ type: "replace-complete", ...result });
         sendVariables();
       } catch (e) {

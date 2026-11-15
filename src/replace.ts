@@ -1,4 +1,5 @@
-import { allNodes, walkAllNodes, type ProgressCallback } from './traverse';
+import { allNodes, type ProgressCallback } from './traverse';
+import { inspectNodes, type NodeInspection } from './scan';
 import { aliasReferences, nodeReferences, styleReferences, variableDependencies, type VariableReference } from './references';
 import { isBoundVariableAlias } from './type-guards';
 
@@ -55,30 +56,24 @@ function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; d
   return { keep, deletionOrder: order.reverse() };
 }
 
-export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback): Promise<MergeResult> {
+export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback, reuse?: NodeInspection): Promise<MergeResult> {
   const sourceIds = [...new Set(mergeIds)];
   const sourceSet = new Set(sourceIds);
   const initial = validateMerge(keepId, sourceIds);
   const result: MergeResult = { replacedCount: 0, replacedPerVariable: {}, deletedCount: 0, warnings: [] };
   const warn = (message: string) => { result.warnings.push(message); console.warn(message); };
-  const refs: VariableReference[] = [];
-  const instanceRefs: VariableReference[] = [];
   // A layer Figma will not fully read may hold a source binding we cannot see.
   const unreadable = (location: string, error: unknown) => warn(`${location}: could not be read (${error}), so it may still use a source variable. Fix the layer in Figma and try again.`);
+  let refs: VariableReference[];
 
   try {
-    await walkAllNodes(node => {
-      let ancestor: BaseNode | null = node;
-      let insideInstance = false;
-      while (ancestor) {
-        if (ancestor.type === 'INSTANCE') { insideInstance = true; break; }
-        ancestor = ancestor.parent;
-      }
-      (insideInstance ? instanceRefs : refs).push(...nodeReferences(node, unreadable));
-    }, onProgress);
+    // Preview's walk is reused when nothing in the document has changed since. Every
+    // reference is still re-read before it is replaced, and the final audit below always
+    // walks the whole file again, so a stale entry can stop a merge but never hide a binding.
+    const inspection = reuse ?? await inspectNodes(onProgress);
+    for (const entry of inspection.unreadable) warn(`${entry}. This layer could not be read, so it may still use a source variable. Fix the layer in Figma and try again.`);
     // Update owners first so inherited consumers are verified without creating overrides.
-    refs.unshift(...styleReferences());
-    refs.push(...instanceRefs, ...aliasReferences(sourceSet));
+    refs = [...styleReferences(), ...inspection.refs, ...inspection.instanceRefs, ...aliasReferences(sourceSet)];
     validateMerge(keepId, sourceIds);
   } catch (error) {
     warn(`Could not inspect the complete file: ${error}. No source variables were deleted.`);

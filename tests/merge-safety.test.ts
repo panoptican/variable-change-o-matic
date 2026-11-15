@@ -524,3 +524,46 @@ test('a layer Figma refuses to read is listed by preview and blocks the merge', 
   assert.deepEqual(node.fills, [solid('source')]);
   assert.match(result.warnings.join('\n'), /Bad layer.*could not be read/);
 });
+
+test('merge reuses an unchanged preview walk instead of walking the file again', async () => {
+  const node = paintNode();
+  fixture([node]);
+  const preview = await scanFile();
+  let walked = false;
+  const result = await executeMerge('keep', ['source'], () => { walked = true; }, preview.inspection);
+  assert.equal(walked, false);
+  assert.equal(result.replacedCount, 1);
+  assert.equal(result.deletedCount, 1);
+  assert.deepEqual(node.fills, [solid('keep')]);
+});
+
+test('a reused preview walk still cannot hide a binding added after it', async () => {
+  const node = paintNode();
+  const f = fixture([node]);
+  const preview = await scanFile();
+  // Not in the reused walk; only the final full audit can see it.
+  f.api.root.children[0].children.push({ id: 'late', name: 'Added after preview', type: 'RECTANGLE', boundVariables: { unknown: alias('source') } });
+  const result = await executeMerge('keep', ['source'], undefined, preview.inspection);
+  assert.equal(result.deletedCount, 0);
+  assert.deepEqual(f.removed, []);
+  assert.match(result.warnings.join('\n'), /Added after preview/);
+});
+
+test('layers without bindings never have their name read', async () => {
+  const plain: any = { id: 'plain', type: 'RECTANGLE', boundVariables: {}, get name(): string { throw new Error('name read'); } };
+  const node = paintNode();
+  fixture([plain, node]);
+  const scan = await scanFile();
+  assert.equal(scan.nodeBindings.get('source'), 1);
+  assert.match(scan.inspection.refs[0].location, /^Node "Swatch" \(node\)\.fills/);
+});
+
+test('effects and layout grids are not read when the binding summary lists none', async () => {
+  // A getter summary, so the fixture does not derive one by reading effects itself.
+  const node: any = { id: 'n', name: 'Card', type: 'FRAME', get boundVariables() { return { width: alias('source') }; },
+    get effects(): any { throw new Error('effects read'); }, get layoutGrids(): any { throw new Error('grids read'); } };
+  fixture([node]);
+  const scan = await scanFile();
+  assert.equal(scan.nodeBindings.get('source'), 1);
+  assert.deepEqual(scan.unreadable, []);
+});

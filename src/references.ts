@@ -26,6 +26,12 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
 }
 
+function hasEntries(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  const record = object(value);
+  return record ? Object.keys(record).length > 0 : value !== undefined && value !== null;
+}
+
 /** Preserve evidence for shapes we cannot mutate safely, including prototype IDs. */
 function unsupported(value: unknown, location: string, refs: VariableReference[]): void {
   if (isBoundVariableAlias(value)) {
@@ -166,12 +172,36 @@ export function nodeReferences(node: SceneNode, onUnreadable?: UnreadableCallbac
   }
 }
 
+/**
+ * Stands in for the layer description while inspecting. Reading a layer's name and id
+ * costs two calls into Figma, and most layers have no bindings, so the real description
+ * is built only for layers that turn out to have references.
+ */
+const PENDING_LOCATION = '\u0000node';
+
 function inspectNode(node: SceneNode): VariableReference[] {
+  const refs = inspectNodeBindings(node);
+  if (refs.length) {
+    const location = `Node "${node.name}" (${node.id})`;
+    for (const ref of refs) ref.location = location + ref.location.slice(PENDING_LOCATION.length);
+  }
+  return refs;
+}
+
+function inspectNodeBindings(node: SceneNode): VariableReference[] {
   const refs: VariableReference[] = [];
-  const location = `Node "${node.name}" (${node.id})`;
+  const location = PENDING_LOCATION;
   const summary = 'boundVariables' in node ? node.boundVariables : undefined;
   const handled = new Set<string>();
-  const inspectArray = (field: string, inspect: () => void) => {
+  const inspectArray = (field: string, inspect: () => void, trustSummary = false) => {
+    // Effect and grid bindings sit directly on each item, and Figma lists every one of
+    // them in the layer's summary, so an empty summary means none and skips the read.
+    // Paints are not skipped: a gradient stop's binding is nested one level deeper, and
+    // it is not yet confirmed that Figma always lists it in the summary.
+    if (trustSummary && !hasEntries(object(summary)?.[field])) {
+      handled.add(field);
+      return;
+    }
     const start = refs.length;
     inspect();
     // Summary arrays are not indexed by paint/effect positions. Keep unexplained IDs.
@@ -183,8 +213,8 @@ function inspectNode(node: SceneNode): VariableReference[] {
   };
   if ('fills' in node && node.fills !== figma.mixed) inspectArray('fills', () => paints(() => node.fills as readonly Paint[], value => { node.fills = value; }, `${location}.fills`, refs));
   if ('strokes' in node) inspectArray('strokes', () => paints(() => node.strokes, value => { node.strokes = value; }, `${location}.strokes`, refs));
-  if ('effects' in node) inspectArray('effects', () => effects(() => node.effects, value => { node.effects = value; }, `${location}.effects`, refs));
-  if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs));
+  if ('effects' in node) inspectArray('effects', () => effects(() => node.effects, value => { node.effects = value; }, `${location}.effects`, refs), true);
+  if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs), true);
   for (const [field, binding] of Object.entries(summary ?? {})) {
     if (handled.has(field)) continue;
     if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
