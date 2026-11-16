@@ -195,8 +195,9 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
   const handled = new Set<string>();
   const inspectArray = (field: string, inspect: () => void) => {
     // Figma lists every binding in an array field in the layer's summary, including
-    // gradient-stop colors nested inside a paint (checked on 2026-11-15 against 50
-    // bound gradients and 65,199 bound solid paints in a real file: none missing).
+    // gradient-stop colors nested inside a paint. Checked on 2026-11-15: all four
+    // gradient types on fills and strokes in a blank file, plus 50 bound gradients and
+    // 65,199 bound solid paints in a real file; none missing. See merge-safety-verification.md.
     // An empty summary therefore means no bindings, and the costly read is skipped.
     if (!hasEntries(object(summary)?.[field])) {
       handled.add(field);
