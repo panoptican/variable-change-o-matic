@@ -1,6 +1,6 @@
 # Variable Change-o-Matic Constitution
 
-> A Figma plugin that lets designers consolidate variables in bulk — pick the variable to keep, select one or more to merge into it, replace all references, and delete the merged variables. Supports batch mode for planning entire collection consolidations in one go.
+> A Figma plugin that lets designers consolidate variables in bulk — pick the variable to keep, select one or more to merge into it, replace all references, and delete the merged variables.
 
 **Version:** 1.0.0
 
@@ -46,10 +46,10 @@ Work within Figma's conventions and Plugin API patterns. Don't fight the platfor
 
 ## Technical Stack
 
-- **Platform:** Figma Plugin (Plugin API v3)
+- **Platform:** Figma Plugin API (manifest `api` 1.0.0)
 - **Language:** TypeScript
-- **UI:** Figma plugin iframe (lightweight — Preact or vanilla)
-- **Bundler:** esbuild or Vite
+- **UI:** Preact with `@create-figma-plugin/ui`, in the plugin iframe
+- **Build:** `@create-figma-plugin/build` (`npm run build`, output in `build/`); `npm test` runs the tests
 - **Target:** Figma desktop and web
 
 ---
