@@ -5,3 +5,6 @@ dist/
 /qa/runs/
 build/
 *.css.d.ts
+
+# Ralph loop logs
+logs/
