@@ -67,8 +67,7 @@ Run the project's test suite and verify:
 
 1. Mark the spec/task as complete (add `## Status: COMPLETE` to spec file)
 2. `git add -A`
-3. `git commit` with a descriptive message
-4. `git push`
+3. `git commit` with a descriptive message (do not push)
 
 ---
 
@@ -80,7 +79,7 @@ Check:
 - [ ] Implementation matches all requirements
 - [ ] All tests pass
 - [ ] All acceptance criteria verified
-- [ ] Changes committed and pushed
+- [ ] Changes committed (do not push; Jason pushes or asks for it)
 - [ ] Spec marked as complete
 
 **If ALL checks pass, output:** `<promise>DONE</promise>`

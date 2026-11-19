@@ -12,12 +12,6 @@
 **Commit:** 22b6c3c4fad47d8e5a5824ac2093b8d58ab057ff
 **Installed:** 2026-01-31
 
-### Auto-Update
-
-At session start, check for updates:
-1. Run: `git ls-remote https://github.com/fstandhartinger/ralph-wiggum.git HEAD`
-2. If hash differs: fetch latest scripts, update this file, inform user
-
 ---
 
 ## Context Detection
@@ -27,7 +21,7 @@ At session start, check for updates:
 - Pick highest priority incomplete spec
 - Complete ALL acceptance criteria
 - Test thoroughly
-- Commit and push
+- Commit (don't push; Jason pushes or asks for it)
 - Output `<promise>DONE</promise>` ONLY when 100% complete
 
 **Interactive Mode** (normal conversation):
@@ -57,16 +51,6 @@ Work within Figma's conventions and Plugin API patterns. Don't fight the platfor
 - **UI:** Figma plugin iframe (lightweight — Preact or vanilla)
 - **Bundler:** esbuild or Vite
 - **Target:** Figma desktop and web
-
----
-
-## Autonomy
-
-**YOLO Mode:** ENABLED
-Full permission to read/write files, execute commands, make HTTP requests.
-
-**Git Autonomy:** ENABLED
-Commit and push without asking. Use meaningful commit messages.
 
 ---
 
@@ -105,5 +89,5 @@ When all specs appear complete:
 When a spec is 100% complete:
 1. All acceptance criteria verified
 2. Tests pass
-3. Changes committed and pushed
+3. Changes committed (not pushed)
 4. Output: `<promise>DONE</promise>`
