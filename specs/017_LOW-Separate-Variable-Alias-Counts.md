@@ -247,6 +247,7 @@ This helps users understand the full impact of merging a variable.
    - Names are friendlier but might not be unique
    - IDs are unique but not user-friendly
    - Compromise: show names with IDs in parentheses?
+   - **Answered 2026-11-19 (Jason):** names with IDs in parentheses, for example "Primary/500 (VariableID:12:34)". This replaces the names-only tooltip text in Step 4 and in the Testing Approach.
 
 ## Future Enhancements
 
