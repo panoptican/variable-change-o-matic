@@ -20,7 +20,7 @@ export type MessageToUI =
 export type MessageToMain =
   | { type: "ping" }
   | { type: "refresh-variables" }
-  | { type: "scan-references"; sourceIds: string[] }
+  | { type: "scan-references"; keepId: string; sourceIds: string[] }
   | { type: "cancel-scan" }
   | { type: "execute-merge"; keepId: string; mergeIds: string[] }
   /** Select and zoom to a layer named in a warning. */

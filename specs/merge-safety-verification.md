@@ -112,3 +112,8 @@ Preview now runs the merge's own reference enumeration (`previewMerge` in `src/p
 - Aliases held by other sources in the same merge are deleted, not rewritten, and are not counted.
 
 References the merge can't rewrite safely are listed under their source variable with a link to each layer, together with unreadable layers, and Merge stays off while any are present. Known gap: an instance override that happens to equal its main component's binding counts as inherited, so the count can be one low; nothing is skipped by the merge because of it.
+
+## Scopes and published sources (2026-11-20, B-07 and B-08)
+
+- **B-07, refused by scope.** Each reference carries the variable scope its use falls under (`scope` on `VariableReference`): fills by layer kind (Text, Frame for frames/components/instances/sections, Shape otherwise), Stroke, Effects (color or number), the scalar layer fields (width/height, gap, corner radius, stroke width, opacity, text content) and the text fields. A source use the keep variable isn't scoped for (`ALL_SCOPES`, the exact scope, or `ALL_FILLS` for any fill) is a blocker in the preview and a safe stop in the merge. Uses Figma doesn't scope are not checked: variable aliases, paint and grid styles, layout grids and `visible`. The keep variable may be in another collection. The native QA harness's color variables now use `ALL_FILLS` instead of `SHAPE_FILL`, since its component fixture binds a frame fill.
+- **B-08, published sources.** Preview reads each source's `getPublishStatusAsync()`; `CURRENT` or `CHANGED` counts as published. The preview and the confirmation say so; it is a warning, not a stop. If Figma can't give the status, the preview says it couldn't check.

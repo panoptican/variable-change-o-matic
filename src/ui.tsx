@@ -23,7 +23,7 @@ import type { MessageToMain, MessageToUI } from "./messages";
 import type { PluginCollection, PluginVariable, VariableResolvedType } from "./types";
 import type { ProgressDetail } from "./traverse";
 import { groupIssuesBySource } from "./issues";
-import { blockingIssues, rewriteCount, type PreviewReport } from "./preview";
+import { blockingIssues, publishedSources, rewriteCount, type PreviewReport } from "./preview";
 import { IssueList } from "./ui/issue-list";
 import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
@@ -154,7 +154,7 @@ function Plugin() {
     setCancelRequested(false);
     // Switch to the progress screen on the click, before main sends its first update.
     setProgress({ operation: "scan", scanned: 0, total: 0 });
-    postToMain({ type: "scan-references", sourceIds: mergeVars.map((v) => v.id) });
+    postToMain({ type: "scan-references", keepId: keepVar!.id, sourceIds: mergeVars.map((v) => v.id) });
   }
 
   async function merge() {
@@ -165,7 +165,7 @@ function Plugin() {
     if (needsConfirmation) {
       const confirmed = await showConfirmation({
         title: "Confirm Merge",
-        message: `This will replace ${plural(totalRefs, "reference")} across ${plural(mergeVars.length, "variable")}. Source variables are deleted only after verification. Continue?`,
+        message: `This will replace ${plural(totalRefs, "reference")} across ${plural(mergeVars.length, "variable")}. Source variables are deleted only after verification.${publishedWarning(mergeVars, previewCounts)} Continue?`,
         confirmText: "Merge",
         cancelText: "Cancel",
         destructive: true,
@@ -290,6 +290,7 @@ function Plugin() {
           )}
 
           {previewCounts && mergeVars.length > 0 && <PreviewTable vars={mergeVars} report={previewCounts} />}
+          {previewCounts && <PublishedNotice vars={mergeVars} report={previewCounts} />}
           {previewCounts && blockers.length > 0 && (
             <Stack space="small">
               <Banner icon={<IconWarning16 />} variant="warning">
@@ -377,6 +378,32 @@ function PreviewTable({ vars, report }: { vars: PluginVariable[]; report: Previe
         </div>
       </Stack>
     </div>
+  );
+}
+
+const names = (vars: PluginVariable[], ids: string[]) => vars.filter((v) => ids.includes(v.id)).map((v) => v.name).join(", ");
+
+/** B-08: a sentence for the confirmation when any source is published, else empty. */
+function publishedWarning(vars: PluginVariable[], report: PreviewReport): string {
+  const { published } = publishedSources(report);
+  if (!published.length) return "";
+  return ` ${names(vars, published)} ${published.length === 1 ? "is" : "are"} published from this file’s library; files that use ${published.length === 1 ? "it" : "them"} will lose ${published.length === 1 ? "it" : "them"} once you publish the update.`;
+}
+
+/** B-08: deleting a published variable breaks other files once the library update is published. */
+function PublishedNotice({ vars, report }: { vars: PluginVariable[]; report: PreviewReport }) {
+  const { published, unknown } = publishedSources(report);
+  if (!published.length && !unknown.length) return null;
+  return (
+    <Banner icon={<IconWarning16 />} variant="warning">
+      {published.length > 0 && (
+        <Fragment>
+          <Bold>{`Published: ${names(vars, published)}.`}</Bold>
+          {` Merging deletes ${published.length === 1 ? "it" : "them"}. Files that use ${published.length === 1 ? "it" : "them"} from this library lose ${published.length === 1 ? "it" : "them"} once you publish the update, and this plugin can’t check those files.`}
+        </Fragment>
+      )}
+      {unknown.length > 0 && ` Couldn’t check whether ${names(vars, unknown)} ${unknown.length === 1 ? "is" : "are"} published.`}
+    </Banner>
   );
 }
 

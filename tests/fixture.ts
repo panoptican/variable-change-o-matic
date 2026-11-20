@@ -25,7 +25,8 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
   const removed: string[] = [];
   const variables = new Map<string, any>();
   const variable = (id: string, valuesByMode: any = { mode: { r: 1, g: 0, b: 0 } }) => {
-    const value = { id, name: id, resolvedType: 'COLOR', remote: false, valuesByMode,
+    const value = { id, name: id, resolvedType: 'COLOR', remote: false, valuesByMode, scopes: ['ALL_SCOPES'] as string[],
+      publishStatus: 'UNPUBLISHED', async getPublishStatusAsync() { return this.publishStatus; },
       setValueForMode(mode: string, value: any) { this.valuesByMode = { ...this.valuesByMode, [mode]: value }; },
       remove() { removed.push(id); variables.delete(id); } };
     variables.set(id, value);

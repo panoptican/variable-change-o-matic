@@ -46,7 +46,7 @@ export default function () {
       const scan: CancelToken = { canceled: false };
       activeScan = scan;
       try {
-        const { report, inspection } = await previewMerge(msg.sourceIds, (scanned, total, detail) => {
+        const { report, inspection } = await previewMerge(msg.keepId, msg.sourceIds, (scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "scan", scanned, total, detail });
         }, scan);
         lastInspection = inspection;

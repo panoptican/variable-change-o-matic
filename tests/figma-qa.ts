@@ -31,7 +31,7 @@ async function run() {
   const collection = figma.variables.createVariableCollection('Disposable QA');
   const create = (name: string, type: VariableResolvedDataType, value: VariableValue) => {
     const variable = figma.variables.createVariable(name, collection, type);
-    variable.scopes = type === 'COLOR' ? ['SHAPE_FILL', 'STROKE_COLOR', 'EFFECT_COLOR'] : ['WIDTH_HEIGHT', 'GAP', 'EFFECT_FLOAT'];
+    variable.scopes = type === 'COLOR' ? ['ALL_FILLS', 'STROKE_COLOR', 'EFFECT_COLOR'] : ['WIDTH_HEIGHT', 'GAP', 'EFFECT_FLOAT'];
     variable.setValueForMode(collection.defaultModeId, value);
     return variable;
   };

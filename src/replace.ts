@@ -3,6 +3,7 @@ import { inspectNodes, unreadableIssue, unsupportedIssue, type NodeInspection } 
 import { aliasReferences, nodeReferences, styleReferences, variableDependencies, type VariableReference } from './references';
 import { isBoundVariableAlias } from './type-guards';
 import { errorMessage, issueText, type Issue } from './issues';
+import { scopeIssues } from './scopes';
 
 /**
  * How a merge ended. `stopped`: it found something it can't do safely and changed nothing.
@@ -106,12 +107,14 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     throw new MergeRefusedError(`Couldn’t check the whole file: ${errorMessage(error)}. Nothing changed.`);
   }
   // A chosen variable deleted while the file was being checked is a refusal like any other.
-  validateMerge(keepId, sourceIds);
+  const checked = validateMerge(keepId, sourceIds);
 
   const targets = refs.filter(ref => sourceSet.has(ref.id));
   for (const ref of targets) {
     if (!ref.replace) report(unsupportedIssue(ref));
   }
+  // B-07: the keep variable must be scoped for every use of every source.
+  for (const issue of scopeIssues(checked.keep, targets)) report(issue);
   if (result.issues.length) {
     // A safe stop: nothing has been written, so there is no undo step to make.
     result.outcome = 'stopped';

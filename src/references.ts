@@ -10,6 +10,12 @@ export interface VariableReference {
   nodeId?: string;
   /** The field within that layer, such as `.fills[0].color`. */
   path?: string;
+  /**
+   * The variable scope this use falls under, where Figma has one (B-07): a merge is refused
+   * when the keep variable isn't scoped for it. Undefined for uses scopes don't govern,
+   * such as aliases, paint and grid styles, and layout grids.
+   */
+  scope?: VariableScope;
 }
 
 const NODE_FIELDS = new Set<VariableBindableNodeField>([
@@ -19,6 +25,26 @@ const NODE_FIELDS = new Set<VariableBindableNodeField>([
   'maxHeight', 'counterAxisSpacing', 'strokeWeight', 'strokeTopWeight',
   'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight', 'opacity', 'gridRowGap', 'gridColumnGap',
 ]);
+/** The scope each bindable layer field falls under; `visible` (boolean) has none. */
+const NODE_FIELD_SCOPES: Partial<Record<VariableBindableNodeField, VariableScope>> = {
+  width: 'WIDTH_HEIGHT', height: 'WIDTH_HEIGHT', minWidth: 'WIDTH_HEIGHT', maxWidth: 'WIDTH_HEIGHT', minHeight: 'WIDTH_HEIGHT', maxHeight: 'WIDTH_HEIGHT',
+  itemSpacing: 'GAP', counterAxisSpacing: 'GAP', paddingLeft: 'GAP', paddingRight: 'GAP', paddingTop: 'GAP', paddingBottom: 'GAP', gridRowGap: 'GAP', gridColumnGap: 'GAP',
+  topLeftRadius: 'CORNER_RADIUS', topRightRadius: 'CORNER_RADIUS', bottomLeftRadius: 'CORNER_RADIUS', bottomRightRadius: 'CORNER_RADIUS',
+  strokeWeight: 'STROKE_FLOAT', strokeTopWeight: 'STROKE_FLOAT', strokeRightWeight: 'STROKE_FLOAT', strokeBottomWeight: 'STROKE_FLOAT', strokeLeftWeight: 'STROKE_FLOAT',
+  opacity: 'OPACITY', characters: 'TEXT_CONTENT',
+};
+export const TEXT_FIELD_SCOPES: Record<VariableBindableTextField, VariableScope> = {
+  fontFamily: 'FONT_FAMILY', fontStyle: 'FONT_STYLE', fontWeight: 'FONT_WEIGHT', fontSize: 'FONT_SIZE',
+  lineHeight: 'LINE_HEIGHT', letterSpacing: 'LETTER_SPACING', paragraphSpacing: 'PARAGRAPH_SPACING', paragraphIndent: 'PARAGRAPH_INDENT',
+};
+const FRAME_LIKE = new Set<string>(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SECTION']);
+
+/** Figma scopes fills by the kind of layer they're on. */
+function fillScope(node: SceneNode): VariableScope {
+  if (node.type === 'TEXT') return 'TEXT_FILL';
+  return FRAME_LIKE.has(node.type) ? 'FRAME_FILL' : 'SHAPE_FILL';
+}
+
 const TEXT_FIELDS = new Set<VariableBindableTextField>([
   'fontFamily', 'fontStyle', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing',
   'paragraphSpacing', 'paragraphIndent',
@@ -72,7 +98,7 @@ export function variableDependencies(variable: Variable): string[] {
   return refs.map(ref => ref.id);
 }
 
-function paints(read: () => readonly Paint[], write: (value: Paint[]) => void, location: string, refs: VariableReference[]): void {
+function paints(read: () => readonly Paint[], write: (value: Paint[]) => void, location: string, refs: VariableReference[], scope?: VariableScope): void {
   read().forEach((paint, index) => {
     if (paint.type === 'SOLID') {
       for (const [field, binding] of Object.entries(paint.boundVariables ?? {})) {
@@ -80,7 +106,7 @@ function paints(read: () => readonly Paint[], write: (value: Paint[]) => void, l
           unsupported(binding, `${location}[${index}].${field}`, refs);
           continue;
         }
-        refs.push({ id: binding.id, location: `${location}[${index}].color`,
+        refs.push({ id: binding.id, location: `${location}[${index}].color`, scope,
           read: () => (read()[index] as SolidPaint)?.boundVariables?.color,
           replace: keep => {
             const next = [...read()];
@@ -98,7 +124,7 @@ function paints(read: () => readonly Paint[], write: (value: Paint[]) => void, l
             unsupported(binding, `${location}[${index}].gradientStops[${stopIndex}].${field}`, refs);
             continue;
           }
-          refs.push({ id: binding.id, location: `${location}[${index}].gradientStops[${stopIndex}].color`,
+          refs.push({ id: binding.id, location: `${location}[${index}].gradientStops[${stopIndex}].color`, scope,
             read: () => (read()[index] as GradientPaint)?.gradientStops?.[stopIndex]?.boundVariables?.color,
             replace: keep => {
               const next = [...read()];
@@ -125,7 +151,7 @@ function effects(read: () => readonly Effect[], write: (value: Effect[]) => void
         unsupported(binding, `${location}[${index}].${field}`, refs);
         continue;
       }
-      refs.push({ id: binding.id, location: `${location}[${index}].${field}`,
+      refs.push({ id: binding.id, location: `${location}[${index}].${field}`, scope: field === 'color' ? 'EFFECT_COLOR' : 'EFFECT_FLOAT',
         read: () => object(object(read()[index])?.boundVariables)?.[field],
         replace: keep => {
           const next = [...read()];
@@ -220,14 +246,14 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
     refs.push(...extra.filter(ref => !known.has(ref.id)));
     handled.add(field);
   };
-  if ('fills' in node) inspectArray('fills', () => node.fills !== figma.mixed && paints(() => node.fills as readonly Paint[], value => { node.fills = value; }, `${location}.fills`, refs));
-  if ('strokes' in node) inspectArray('strokes', () => paints(() => node.strokes, value => { node.strokes = value; }, `${location}.strokes`, refs));
+  if ('fills' in node) inspectArray('fills', () => node.fills !== figma.mixed && paints(() => node.fills as readonly Paint[], value => { node.fills = value; }, `${location}.fills`, refs, fillScope(node)));
+  if ('strokes' in node) inspectArray('strokes', () => paints(() => node.strokes, value => { node.strokes = value; }, `${location}.strokes`, refs, 'STROKE_COLOR'));
   if ('effects' in node) inspectArray('effects', () => effects(() => node.effects, value => { node.effects = value; }, `${location}.effects`, refs));
   if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs));
   for (const [field, binding] of Object.entries(summary ?? {})) {
     if (handled.has(field)) continue;
     if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
-      refs.push({ id: binding.id, location: `${location}.${field}`,
+      refs.push({ id: binding.id, location: `${location}.${field}`, scope: NODE_FIELD_SCOPES[field as VariableBindableNodeField],
         read: () => object(node.boundVariables)?.[field],
         replace: keep => node.setBoundVariable(field as VariableBindableNodeField, keep),
       });
@@ -266,7 +292,7 @@ export function styleReferences(): VariableReference[] {
   for (const style of figma.getLocalTextStyles()) {
     for (const [field, binding] of Object.entries(style.boundVariables ?? {})) {
       if (isBoundVariableAlias(binding) && TEXT_FIELDS.has(field as VariableBindableTextField)) {
-        refs.push({ id: binding.id, location: `Text style "${style.name}".${field}`,
+        refs.push({ id: binding.id, location: `Text style "${style.name}".${field}`, scope: TEXT_FIELD_SCOPES[field as VariableBindableTextField],
           read: () => object(style.boundVariables)?.[field],
           replace: keep => style.setBoundVariable(field as VariableBindableTextField, keep),
         });
