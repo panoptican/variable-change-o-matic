@@ -74,7 +74,7 @@ Generated evidence is retained locally under `qa/runs/2026-10-16/` (ignored by G
 
 The first disposable file [setup attempt 1](https://www.figma.com/design/f2Jq48aUeLU4gWPg8UuXRK) is retained with that suffix. Figma rejected the prototype reaction fixture before report generation; no earlier assertions from that attempt are claimed as passed. The one fresh retry used a valid text-range fixture. No existing user document was selected for writes; all mutation occurred in newly created empty, exact-name guarded drafts. Existing user tabs were left intact and Figma returned to its original Home tab. This establishes the scoped operation boundary, not a content-hash audit of unrelated files.
 
-Remaining acceptance gaps: range-specific typography/fills, component-property, composed-color and extension-override replacement; prototype updates; full instance/variant/nested matrix; real Figma 10,000-layer timing and responsiveness; alias-name tooltips. Published-library references in other files cannot be enumerated by this local-file plugin. Source deletion is restricted to local variables; this run does not claim cross-file library safety.
+Remaining acceptance gaps: range-specific typography/fills, component-property, composed-color and extension-override replacement; prototype updates; full instance/variant/nested matrix; real Figma 10,000-layer timing and responsiveness; alias-name tooltips. Published-library references in other files cannot be enumerated by this local-file plugin. Source deletion is restricted to local variables; this run does not claim cross-file library safety. The replacement items in this list moved past 1.0 on 2026-11-19; see [the ship call](#ship-call-2026-11-19).
 
 ## Binding summary as a read filter (2026-11-15)
 
@@ -83,3 +83,7 @@ The scan skips reading a layer's fills, strokes, effects and layout grids when `
 - Blank file, created then removed: linear, radial, angular and diamond gradients on both fills and strokes, two bound stops each. All 8 summaries listed both stop variables. An unbound gradient left the summary empty. Nothing was left in the file.
 - Real file, read only (no writes): 153,747 visible layers; 50 bound gradients and 65,199 bound solid paints, all listed in their summaries.
 - Timing in the same real file, read only: on 60,000 of its 184,490 layers (hidden instance children included), the per-layer reads fell from 7.9 s to 3.6 s. Gathering all layers with `findAll` took 1.9 s.
+
+## Ship call (2026-11-19)
+
+Jason decided to ship with the current safe stops as the 1.0 behavior. The remaining replacement coverage moves to later: range-specific typography and fills beyond the whole-layer case, component properties, composed colors, extension overrides, and prototype updates. Until that work lands, each of these stays a safe stop: the merge stops before rewriting and keeps every source variable. The whole-layer typography case is decided separately, as B-02 in `product-description/bug-triage.md`.
