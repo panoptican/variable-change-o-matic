@@ -1,7 +1,7 @@
 import "!./ui/confirmation-dialog.css";
 import { Component, Fragment, h } from "preact";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import {
   Banner,
   Bold,
@@ -9,8 +9,8 @@ import {
   Columns,
   Container,
   IconButton,
-  IconCheck16,
   IconClose16,
+  IconInfo16,
   IconWarning16,
   LoadingIndicator,
   Muted,
@@ -22,12 +22,16 @@ import {
 import type { MessageToMain, MessageToUI } from "./messages";
 import type { PluginCollection, PluginVariable, VariableResolvedType } from "./types";
 import type { ProgressDetail } from "./traverse";
+import type { Issue } from "./issues";
 import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
+import { DangerBox } from "./ui/danger-box";
+import { ResultsView, type MergeSummary } from "./ui/results";
+import { reconcileSelection } from "./ui/selection";
 import styles from "./ui/styles.css";
 
-type Counts = { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number>; unreadable: string[] };
-type MergeResult = { replacedCount: number; deletedCount: number; warnings: string[] };
+type Counts = { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number>; unreadable: Issue[] };
+type InlineError = { title: string; message: string };
 type Progress = { operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
 type PickerRequest = {
   collections: PluginCollection[];
@@ -49,13 +53,20 @@ function Plugin() {
   const [keepVar, setKeepVar] = useState<PluginVariable | null>(null);
   const [mergeVars, setMergeVars] = useState<PluginVariable[]>([]);
   const [previewCounts, setPreviewCounts] = useState<Counts | null>(null);
-  const [result, setResult] = useState<MergeResult | null>(null);
+  const [summary, setSummary] = useState<MergeSummary | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
-  // Recoverable error (e.g. a failed scan), shown inline above the form until dismissed or retried.
-  const [inlineError, setInlineError] = useState<string | null>(null);
-  const [executionError, setExecutionError] = useState<string | null>(null);
+  // Anything that stopped before the file changed (a failed check, a refused merge) is
+  // shown here, on the form, with the user's choices intact.
+  const [inlineError, setInlineError] = useState<InlineError | null>(null);
+  // A neutral note about the form itself, such as a chosen variable that has gone.
+  const [notice, setNotice] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [cancelRequested, setCancelRequested] = useState(false);
+  // The choices a running merge was started with, for its result screen.
+  const merging = useRef<{ keep: PluginVariable; sources: PluginVariable[] } | null>(null);
+  // Latest list, for handlers created before it arrived.
+  const collectionsRef = useRef<PluginCollection[]>([]);
+  collectionsRef.current = collections;
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
@@ -72,18 +83,24 @@ function Plugin() {
         setProgress(null);
         setPreviewCounts({ nodeBindings: msg.nodeBindings, styleBindings: msg.styleBindings, variableAliases: msg.variableAliases, unreadable: msg.unreadable });
         setIsLoading(false);
-      } else if (msg.type === "replace-complete") {
-        setProgress(null);
-        setResult({ replacedCount: msg.replacedCount, deletedCount: msg.deletedCount, warnings: msg.warnings });
-        setIsLoading(false);
-      } else if (msg.type === "error") {
+      } else if (msg.type === "merge-complete") {
         setProgress(null);
         setIsLoading(false);
-        setInlineError(msg.message);
-      } else if (msg.type === "execution-error") {
+        if (merging.current) setSummary({ ...merging.current, result: msg.result });
+      } else if (msg.type === "merge-failed") {
         setProgress(null);
         setIsLoading(false);
-        setExecutionError(msg.message);
+        const empty = { outcome: "incomplete" as const, replacedCount: 0, replacedPerVariable: {}, deletedCount: 0, deletedIds: [], issues: [] };
+        if (merging.current) setSummary({ ...merging.current, result: empty, failure: msg.message });
+      } else if (msg.type === "merge-refused") {
+        setProgress(null);
+        setIsLoading(false);
+        setPreviewCounts(null);
+        setInlineError({ title: "Couldn’t merge", message: msg.message });
+      } else if (msg.type === "scan-failed") {
+        setProgress(null);
+        setIsLoading(false);
+        setInlineError({ title: "Couldn’t check references", message: msg.message });
       }
     }
     window.addEventListener("message", onMessage);
@@ -97,9 +114,26 @@ function Plugin() {
     setKeepVar(null);
     setMergeVars([]);
     setPreviewCounts(null);
-    setResult(null);
-    setExecutionError(null);
+    setSummary(null);
+    setInlineError(null);
+    setNotice(null);
     postToMain({ type: "refresh-variables" });
+  }
+
+  /** Back to the form after a merge that didn't finish, with the same choices, less any now gone. */
+  function backToMerge() {
+    if (!summary) return;
+    const next = reconcileSelection({ keep: summary.keep, sources: summary.sources }, collectionsRef.current);
+    setKeepVar(next.keep);
+    setMergeVars(next.sources);
+    setPreviewCounts(null);
+    setSummary(null);
+    setInlineError(null);
+    setNotice(next.dropped.length ? `${next.dropped.join(", ")} ${next.dropped.length === 1 ? "is" : "are"} no longer in this file, so ${next.dropped.length === 1 ? "it was" : "they were"} removed.` : null);
+  }
+
+  function selectNode(nodeId: string) {
+    postToMain({ type: "select-node", nodeId });
   }
 
   function chooseKeep(v: PluginVariable | null) {
@@ -116,6 +150,7 @@ function Plugin() {
   function preview() {
     setIsLoading(true);
     setInlineError(null);
+    setNotice(null);
     setCancelRequested(false);
     // Switch to the progress screen on the click, before main sends its first update.
     setProgress({ operation: "scan", scanned: 0, total: 0 });
@@ -137,6 +172,9 @@ function Plugin() {
       if (!confirmed) return;
     }
     setIsLoading(true);
+    setInlineError(null);
+    setNotice(null);
+    merging.current = { keep: keepVar, sources: mergeVars };
     setProgress({ operation: "replace", scanned: 0, total: 0 });
     postToMain({ type: "execute-merge", keepId: keepVar.id, mergeIds: mergeVars.map((v) => v.id) });
   }
@@ -172,16 +210,9 @@ function Plugin() {
         }
       />
     );
-  } else if (executionError) {
-    body = (
-      <Stack space="small">
-        <DangerBox title="Execution Error" message={executionError} />
-        <Button secondary fullWidth onClick={resetAndRefresh}>
-          Refresh Variables
-        </Button>
-      </Stack>
-    );
-  } else if (!collections.some((c) => c.variables.length > 0) && !result) {
+  } else if (summary) {
+    body = <ResultsView summary={summary} onBack={backToMerge} onReset={resetAndRefresh} onSelectNode={selectNode} />;
+  } else if (!collections.some((c) => c.variables.length > 0)) {
     body = (
       <div class={styles.centered}>
         <Text align="center">
@@ -192,14 +223,15 @@ function Plugin() {
         </Text>
       </div>
     );
-  } else if (result) {
-    body = <ResultsView result={result} onReset={resetAndRefresh} />;
   } else {
     body = (
       <div class={isLoading ? styles.loading : undefined}>
         <Stack space="small">
-          {inlineError && (
-            <DangerBox title="Couldn’t check references" message={inlineError} onDismiss={() => setInlineError(null)} />
+          {inlineError && <DangerBox title={inlineError.title} message={inlineError.message} onDismiss={() => setInlineError(null)} />}
+          {notice && (
+            <Banner icon={<IconInfo16 />}>
+              {notice}
+            </Banner>
           )}
 
           <Section label="Keep this variable">
@@ -307,31 +339,6 @@ function Section({ label, children }: { label: string; children: ComponentChildr
   );
 }
 
-function DangerBox({ title, message, onDismiss }: { title: string; message: string; onDismiss?: () => void }) {
-  return (
-    <div class={styles.danger} role="alert">
-      <span class={styles.dangerIcon}>
-        <IconWarning16 />
-      </span>
-      <div class={styles.dangerBody}>
-        <Stack space="extraSmall">
-          <Text>
-            <Bold>
-              <span class={styles.dangerTitle}>{title}</span>
-            </Bold>
-          </Text>
-          <Text>{message}</Text>
-        </Stack>
-      </div>
-      {onDismiss && (
-        <IconButton onClick={onDismiss} aria-label="Dismiss error">
-          <IconClose16 />
-        </IconButton>
-      )}
-    </div>
-  );
-}
-
 function PreviewTable({ vars, counts }: { vars: PluginVariable[]; counts: Counts }) {
   let totalNodes = 0;
   let totalStyles = 0;
@@ -371,7 +378,8 @@ function PreviewTable({ vars, counts }: { vars: PluginVariable[]; counts: Counts
  * Layers Figma refused to read. Any of them could use a source variable, so merging
  * is blocked until they are fixed; list enough to find them.
  */
-function UnreadableList({ locations }: { locations: string[] }) {
+function UnreadableList({ locations: issues }: { locations: Issue[] }) {
+  const locations = issues.map((issue) => `${issue.location}: ${issue.detail ?? ""}`);
   const shown = locations.slice(0, 5);
   return (
     <Banner icon={<IconWarning16 />} variant="warning">
@@ -400,26 +408,6 @@ function PreviewRow({ name, count }: { name: string; count: string }) {
         <span class={styles.previewCount}>{count}</span>
       </span>
     </Text>
-  );
-}
-
-function ResultsView({ result, onReset }: { result: MergeResult; onReset: () => void }) {
-  const hasWarnings = result.warnings.length > 0;
-  return (
-    <Stack space="small">
-      <Banner icon={hasWarnings ? <IconWarning16 /> : <IconCheck16 />} variant={hasWarnings ? "warning" : "success"}>
-        <Bold>{hasWarnings ? "Merge needs attention" : "Merge Complete"}</Bold>
-        {` Replaced ${plural(result.replacedCount, "reference")}. Deleted ${plural(result.deletedCount, "variable")}.`}
-      </Banner>
-      {result.warnings.map((w, i) => (
-        <Banner key={i} icon={<IconWarning16 />} variant="warning">
-          {w}
-        </Banner>
-      ))}
-      <Button secondary fullWidth onClick={onReset}>
-        Start new merge
-      </Button>
-    </Stack>
   );
 }
 

@@ -77,7 +77,7 @@ async function run() {
   const start = Date.now();
   const merged = await executeMerge(keep.id, [source.id]);
   const remaining = await scanFile();
-  check('Color merge deletes source with no warnings', merged.deletedCount === 1 && merged.warnings.length === 0, merged);
+  check('Color merge deletes source with no warnings', merged.deletedCount === 1 && merged.issues.length === 0, merged);
   check('No source references remain in nodes, styles, or aliases', !remaining.nodeBindings.has(sourceId) && !remaining.styleBindings.has(sourceId) && !remaining.variableAliases.has(sourceId));
   check('All four gradient types retain three bound stops', gradients.every(node => {
     const paint = (node.fills as Paint[])[0] as GradientPaint;
@@ -103,7 +103,7 @@ async function run() {
   gridStyle.name = 'Disposable grid';
   gridStyle.layoutGrids = grid.layoutGrids;
   const numeric = await executeMerge(numericKeep.id, [numericId]);
-  check('Scalar and grid payloads + grid style merge', numeric.deletedCount === 1 && numeric.replacedCount === 3 && numeric.warnings.length === 0, numeric);
+  check('Scalar and grid payloads + grid style merge', numeric.deletedCount === 1 && numeric.replacedCount === 3 && numeric.issues.length === 0, numeric);
 
   const componentSource = create('source-component', 'COLOR', { r: 0.2, g: 0.3, b: 1 });
   const component = figma.createComponent();
@@ -119,7 +119,7 @@ async function run() {
   overridden.fills = [color(componentSource)];
   createdNodeIds.push(overridden.id);
   const componentResult = await executeMerge(keep.id, [componentSource.id]);
-  check('Component and instance bindings merge safely', componentResult.deletedCount === 1 && componentResult.warnings.length === 0 && nodeReferences(inherited).every(ref => ref.id === keep.id) && nodeReferences(overridden).every(ref => ref.id === keep.id), componentResult);
+  check('Component and instance bindings merge safely', componentResult.deletedCount === 1 && componentResult.issues.length === 0 && nodeReferences(inherited).every(ref => ref.id === keep.id) && nodeReferences(overridden).every(ref => ref.id === keep.id), componentResult);
 
   const blockedSource = create('source-text-range', 'FLOAT', 14);
   const blockedId = blockedSource.id;
@@ -132,7 +132,7 @@ async function run() {
   createdNodeIds.push(text.id);
   text.setRangeBoundVariable(0, 5, 'fontSize', blockedSource);
   const blocked = await executeMerge(numericKeep.id, [blockedId]);
-  check('Unsupported text range safely retains source', blocked.deletedCount === 0 && blocked.replacedCount === 0 && blocked.warnings.length > 0 && figma.variables.getVariableById(blockedId) !== null, blocked);
+  check('Unsupported text range safely retains source', blocked.deletedCount === 0 && blocked.replacedCount === 0 && blocked.issues.length > 0 && figma.variables.getVariableById(blockedId) !== null, blocked);
 
   const report = { fileName: figma.root.name, fileKey: figma.fileKey, passed: checks.every(check => check.passed), checks, colorDurationMs,
     before: { nodes: before.nodeBindings.get(sourceId), styles: before.styleBindings.get(sourceId), aliases: before.variableAliases.get(sourceId) },

@@ -2,7 +2,9 @@ import type { MessageToMain, MessageToUI } from "./messages";
 import { loadVariables } from "./load-variables";
 import { scanFile, type NodeInspection } from "./scan";
 import { CanceledError, type CancelToken } from "./traverse";
-import { executeMerge } from "./replace";
+import { executeMerge, MergeRefusedError } from "./replace";
+import { errorMessage } from "./issues";
+import { selectNode } from "./select";
 import { showUI } from "@create-figma-plugin/utilities";
 
 function postToUI(msg: MessageToUI) {
@@ -58,7 +60,7 @@ export default function () {
         postToUI({ type: "scan-complete", nodeBindings: filteredNodes, styleBindings: filteredStyles, variableAliases: filteredAliases, unreadable: result.unreadable });
       } catch (e) {
         if (e instanceof CanceledError) postToUI({ type: "scan-canceled" });
-        else postToUI({ type: "error", message: `Scan failed: ${e}` });
+        else postToUI({ type: "scan-failed", message: errorMessage(e) });
       } finally {
         activeScan = null;
         operationInProgress = false;
@@ -71,13 +73,16 @@ export default function () {
         const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "replace", scanned, total, detail });
         }, reuse);
-        postToUI({ type: "replace-complete", ...result });
-        sendVariables();
+        postToUI({ type: "merge-complete", result });
       } catch (e) {
-        postToUI({ type: "execution-error", message: `Merge failed: ${e}` });
+        if (e instanceof MergeRefusedError) postToUI({ type: "merge-refused", message: e.message });
+        else postToUI({ type: "merge-failed", message: errorMessage(e) });
       } finally {
         operationInProgress = false;
+        sendVariables();
       }
+    } else if (msg.type === "select-node") {
+      await selectNode(msg.nodeId);
     }
   };
 

@@ -6,6 +6,10 @@ export interface VariableReference {
   location: string;
   read: () => unknown;
   replace?: (keep: Variable) => void;
+  /** The layer holding a node reference, so the window can select it. */
+  nodeId?: string;
+  /** The field within that layer, such as `.fills[0].color`. */
+  path?: string;
 }
 
 const NODE_FIELDS = new Set<VariableBindableNodeField>([
@@ -153,7 +157,7 @@ function grids(read: () => readonly LayoutGrid[], write: (value: LayoutGrid[]) =
 }
 
 /** Called for a layer whose bindings could not all be read, instead of aborting the walk. */
-export type UnreadableCallback = (location: string, error: unknown) => void;
+export type UnreadableCallback = (location: string, error: unknown, nodeId: string) => void;
 
 /**
  * Every variable reference on one layer. Without `onUnreadable`, a read Figma refuses
@@ -167,7 +171,7 @@ export function nodeReferences(node: SceneNode, onUnreadable?: UnreadableCallbac
   } catch (error) {
     let location = node.id;
     try { location = `Node "${node.name}" (${node.id})`; } catch { /* the id alone still finds it */ }
-    onUnreadable(location, error);
+    onUnreadable(location, error, node.id);
     return [];
   }
 }
@@ -183,7 +187,11 @@ function inspectNode(node: SceneNode): VariableReference[] {
   const refs = inspectNodeBindings(node);
   if (refs.length) {
     const location = `Node "${node.name}" (${node.id})`;
-    for (const ref of refs) ref.location = location + ref.location.slice(PENDING_LOCATION.length);
+    for (const ref of refs) {
+      ref.path = ref.location.slice(PENDING_LOCATION.length);
+      ref.location = location + ref.path;
+      ref.nodeId = node.id;
+    }
   }
   return refs;
 }

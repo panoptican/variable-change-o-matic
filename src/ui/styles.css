@@ -250,3 +250,147 @@
   padding: var(--space-8);
   border-top: var(--border-width-1) solid var(--figma-color-border);
 }
+
+/* Grouped issues on the preview and result screens. */
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12);
+  border: var(--border-width-1) solid var(--figma-color-border);
+  border-radius: var(--border-radius-6);
+}
+
+.issuesHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.issueGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.issueCount {
+  margin-left: var(--space-8);
+  color: var(--figma-color-text-secondary);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.issueHelp {
+  color: var(--figma-color-text-secondary);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+}
+
+.issueItems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issueRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+}
+
+.issueLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issueName {
+  color: var(--figma-color-text);
+}
+
+.issueLink {
+  min-width: 0;
+  max-width: 60%;
+  padding: 2px 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.issueLink .issueName {
+  color: var(--figma-color-text-brand, var(--figma-color-text));
+  text-decoration: underline;
+  text-decoration-color: var(--figma-color-border);
+  text-underline-offset: 2px;
+}
+
+.issueLink:hover .issueName {
+  text-decoration-color: currentColor;
+}
+
+.issueLink:focus-visible,
+.linkButton:focus-visible {
+  outline: 2px solid var(--figma-color-border-selected);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.issueDetail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--figma-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkButton {
+  align-self: flex-start;
+  padding: 2px 0;
+  background: none;
+  color: var(--figma-color-text-brand, var(--figma-color-text));
+  font: inherit;
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+  cursor: pointer;
+}
+
+/* Per-source counts on the result screen. */
+
+.sourceCounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--border-radius-6);
+  background: var(--figma-color-bg-secondary);
+}
+
+.sourceCountRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+}
+
+.sourceCountName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sourceCountValue {
+  color: var(--figma-color-text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

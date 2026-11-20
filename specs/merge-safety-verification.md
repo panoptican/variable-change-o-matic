@@ -91,3 +91,14 @@ Jason decided to ship with the current safe stops as the 1.0 behavior. The remai
 ## Hand-test fixture (2026-11-25)
 
 A disposable file now holds the variant and nested-instance matrix, one safe-stop case for each deferred replacement item, and a 10,000-layer timing page. Extension overrides could not be built: that needs an Enterprise plan. Cases, expected results and a results section are in `qa/merge-matrix-2026-11-25.md`. Jason's hand pass the same day: every matrix and safe-stop case behaved as expected. On the 10k page, stopwatch times were Preview 1.6 s and Merge 4.1 s, 5.7 s together: each step is under 5 s, but the total misses spec 015's combined target. Jason accepted that as meeting spec 015 for 1.0. Preview and Merge always cover the whole file, whatever is selected. Jason decided to keep that, because a source is deleted only after a whole-file audit finds no remaining reference.
+
+## Outcomes and failure surfaces (2026-11-20, B-21 and B-22)
+
+Each kind of ending has one place in the window, decided by what happened to the file, not by where the code noticed it.
+
+- **Refused** (`MergeRefusedError`): nothing was checked for blockers or changed. A chosen variable is missing, local/type/cycle validation fails, or the file couldn't be inspected. This holds whether validation fails before inspection or after it. Shown on the form, with the user's choices kept. A failed preview uses the same surface.
+- **Stopped** (`outcome: 'stopped'`): the merge found something it can't do safely and wrote nothing. Shown on the result screen in the warning style.
+- **Incomplete** (`outcome: 'incomplete'`): at least one write was attempted, then something failed; every source not yet deleted is kept. Shown on the result screen in the danger style, with Undo advice. An exception that escapes the merge is shown the same way, with unknown counts.
+- **Complete**: every reference moved and every source was deleted.
+
+Warnings are structured `Issue`s (kind, location, detail, layer ID, source ID). The result screen groups them by kind, shows five per group with "Show more" up to 100, copies all of them as text, and selects a warning's layer in Figma when clicked. A failed rewrite is no longer reported a second time by the final audit. "Back to merge" returns to the form with the same choices, dropping any variable that has gone. Per-source replaced counts and deleted/kept status are shown.
