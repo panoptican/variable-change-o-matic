@@ -1,6 +1,6 @@
 # UI hierarchy proposal: Variable Change-o-Matic
 
-Status: phases 1 and 2 done (2026-11-10). Phase 3 waits on decisions 2–4.
+Status: phases 1 and 2 done (2026-11-10). Phase 3 waited on decisions 2–4; Jason answered them on 2026-11-19 (see "Decisions for you").
 Phase 2 note: the confirmation dialog stays plain DOM, restyled to match the library, so its focus-safety tests keep running. Moving it to the library `Modal` needs a DOM test setup and belongs with phase 3's copy changes.
 Kept outside `specs/` so the Ralph loop does not pick it up as work.
 
@@ -33,6 +33,8 @@ These are observations from reading `src/ui.ts`, `src/ui/*.css` and `src/code.ts
 ## Proposed layout
 
 Window stays 320 × 480. The content scrolls and the footer is fixed.
+
+Update 2026-11-19: the window is now 640 × 480 (`src/code.ts`, widened on 2026-11-15). The mock-ups below were drawn for 320.
 
 ### Before scanning
 
@@ -110,6 +112,8 @@ Each change lists what to reduce, group, reorder or re-emphasize, then the choic
   - A row whose variable has 0 references reads "unused" in muted text, which is useful information and shorter than "0 refs".
 
 ### 3. Preview: remove it as a step
+
+Decided 2026-11-19 (Jason, decision 2): keep the explicit step and don't scan automatically. That answer covers only how the scan starts, so the first bullet and the risk below no longer apply.
 
 - **Reduce:** remove the Preview button. Scan automatically when the merge list changes (after the picker closes or a row is removed).
 - **Reduce:** drop the per-row `(8 nodes, 2 styles, 2 aliases)` breakdown and the Total row.
@@ -190,7 +194,7 @@ Components this would use: `Container`, `Stack`, `VerticalSpace`, `Columns`, `Te
 
 1. **Clean-up with no new dependencies.** Turn on `themeColors`, delete the batch CSS and the duplicate rules, swap hex for Figma tokens, and replace `alert()`. Small, reversible, and fixes dark mode on its own.
 2. **Library adoption.** Swap the build, port the current screens one to one onto library components, and check they behave the same.
-3. **Restructure.** Add the step layout, fixed footer, auto-scan, inline progress, full-window picker and the new results view.
+3. **Restructure.** Add the step layout, fixed footer, auto-scan, inline progress, full-window picker and the new results view. (Decision 2, 2026-11-19: no auto-scan.)
 
 Splitting 2 and 3 means that if something breaks, you can tell whether it was the port or the redesign.
 
@@ -198,8 +202,13 @@ Splitting 2 and 3 means that if something breaks, you can tell whether it was th
 
 1. Approve adding Preact and the create-figma-plugin packages, and replacing `build.mjs` with `build-figma-plugin`?
 2. Auto-scan when the merge list changes, or keep an explicit "Check references" step?
+   - **Answered 2026-11-19 (Jason):** keep the "Check references" button (today labelled Preview); don't count automatically.
 3. Picker as a full-window view (recommended) or keep the modal overlay?
+   - **Answered 2026-11-19 (Jason):** the picker becomes a full-window view.
 4. Step labels in sentence-case bold (recommended) or uppercase small caps like Figma's section headers?
+   - **Answered 2026-11-19 (Jason):** sentence-case bold.
+
+Decisions recorded the same day in `product-description/bug-triage.md` also change parts of sections 4 and 6. B-03: confirm every merge that deletes a variable, so the dialog's threshold goes. B-05: the preview lists unsupported references by source variable, and Merge is disabled. B-22: a safe stop is styled apart from a failure; warnings are grouped, capped, copyable and linked to their layers; retry returns to the form with choices intact; per-source replaced counts are shown.
 
 ## Not verified
 
