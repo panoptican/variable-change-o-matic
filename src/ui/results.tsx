@@ -1,5 +1,5 @@
 import { Fragment, h } from "preact";
-import { Banner, Bold, Button, Columns, IconCheck16, IconInfo16, IconWarning16, Muted, Stack, Text } from "@create-figma-plugin/ui";
+import { Banner, Bold, IconCheck16, IconInfo16, IconWarning16, Muted, Stack, Text } from "@create-figma-plugin/ui";
 import type { MergeResult } from "../replace";
 import { DangerBox } from "./danger-box";
 import { IssueList } from "./issue-list";
@@ -21,22 +21,18 @@ export interface MergeSummary {
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n !== 1 ? "s" : ""}`;
 
 /**
+ * The result screen's body; its actions sit in the window's footer.
  * Three outcomes, three looks: a complete merge is a success banner; a safe stop, which
  * changed nothing, is a warning; an incomplete merge, which changed some references, is danger.
  */
 export function ResultsView({
   summary,
   undone = [],
-  onBack,
-  onReset,
   onSelectNode,
 }: {
   summary: MergeSummary;
   /** B-06: names of deleted sources that are back in the file, as after an Undo. */
   undone?: string[];
-  /** Back to the form with the same choices, to retry after fixing the file. */
-  onBack: () => void;
-  onReset: () => void;
   onSelectNode: (nodeId: string) => void;
 }) {
   const { keep, sources, result, failure, recorded } = summary;
@@ -67,9 +63,6 @@ export function ResultsView({
           {` ${plural(result.replacedCount, "reference")} now use it.`}
         </Banner>
         <SourceCounts sources={sources} result={result} />
-        <Button secondary fullWidth onClick={onReset}>
-          Start another merge
-        </Button>
       </Stack>
     );
   }
@@ -109,14 +102,6 @@ export function ResultsView({
           <Muted>{`Only the first ${result.issues.length} of ${recorded.issueCount.toLocaleString()} problems were saved with this result.`}</Muted>
         </Text>
       )}
-      <Columns space="extraSmall">
-        <Button fullWidth onClick={onBack}>
-          Back to merge
-        </Button>
-        <Button secondary fullWidth onClick={onReset}>
-          Start over
-        </Button>
-      </Columns>
     </Stack>
   );
 }

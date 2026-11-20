@@ -1,84 +1,277 @@
 /* Custom pieces the component library doesn't cover. Colors are Figma theme tokens. */
 
-.selected {
+/* Window: the content scrolls; the footer, when there is an action, stays at the bottom. */
+
+.app {
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-4) var(--space-8) var(--space-8);
-  border: var(--border-width-1) solid var(--figma-color-border);
-  border-radius: var(--border-radius-6);
-}
-
-.selectedInfo {
-  flex: 1;
-  min-width: 0;
-}
-
-.truncate {
-  display: block;
+  flex-direction: column;
+  height: 100vh;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.chip {
+/* The one place a divider earns its line: between scrolling content and fixed chrome. */
+.footer {
+  flex-shrink: 0;
+  padding: var(--space-12) var(--space-16);
+  border-top: var(--border-width-1) solid var(--figma-color-border);
+  background: var(--figma-color-bg);
+}
+
+.footerStack {
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: 2px var(--space-4) 2px var(--space-8);
-  border-radius: var(--border-radius-12);
-  background: var(--figma-color-bg-secondary);
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.footerLine {
+  min-height: var(--line-height-16);
   color: var(--figma-color-text);
   font-size: var(--font-size-11);
   line-height: var(--line-height-16);
 }
 
-.chipRemove {
+.inlineError {
+  margin-top: var(--space-16);
+  scroll-margin-bottom: var(--space-16);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.dangerText {
+  color: var(--figma-color-text-danger);
+}
+
+/* Form: 16px between steps, 8px within one. Steps separate by space alone. */
+
+.form {
   display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+  margin: 0;
   padding: 0;
-  background: none;
-  color: var(--figma-color-icon-secondary);
+  border: 0;
+}
+
+.form:disabled {
+  opacity: 0.6;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.swatch {
+  flex: 0 0 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--figma-color-border);
+}
+
+/* Keep card: the only filled surface in the form. */
+
+.keepCard {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--border-radius-6);
+  background: var(--figma-color-bg-secondary);
+  color: var(--figma-color-text);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.chipRemove:hover {
-  color: var(--figma-color-icon);
+.keepCard:hover {
+  background: var(--figma-color-bg-hover);
+  box-shadow: inset 0 0 0 1px var(--figma-color-border);
 }
 
-.preview {
-  padding: var(--space-12) var(--space-8);
-  border-radius: var(--border-radius-6);
-  background: var(--figma-color-bg-secondary);
+.keepCard:focus-visible {
+  outline: 2px solid var(--figma-color-border-selected);
+  outline-offset: -1px;
 }
 
-.previewRow {
+.keepText {
   display: flex;
-  gap: var(--space-8);
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.previewName {
-  flex: 1;
-  min-width: 0;
+.keepLeaf {
   overflow: hidden;
+  font-size: var(--font-size-11);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-16);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.previewCount {
-  flex-shrink: 0;
+.keepMeta {
+  display: flex;
+  min-width: 0;
+  color: var(--figma-color-text-secondary);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
   white-space: nowrap;
 }
 
-.previewTotal {
-  padding-top: var(--space-8);
-  border-top: var(--border-width-1) solid var(--figma-color-border);
+/* A long group truncates before the collection name and the leaf above it. */
+.keepGroup {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.keepCollection {
+  flex-shrink: 0;
+}
+
+.keepValue,
+.keepChange {
+  flex-shrink: 0;
+  color: var(--figma-color-text-secondary);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+  font-variant-numeric: tabular-nums;
+}
+
+.keepChange {
+  opacity: 0;
+  color: var(--figma-color-text-brand, var(--figma-color-text-secondary));
+}
+
+.keepCard:hover .keepChange,
+.keepCard:focus-visible .keepChange {
+  opacity: 1;
+}
+
+/* Sources: plain rows, identifying content first, metadata trailing. */
+
+.sourceList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sourceRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 32px;
+  padding-left: var(--space-8);
+  border-radius: var(--border-radius-4);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+}
+
+.sourceRow:hover {
+  background: var(--figma-color-bg-hover);
+}
+
+.sourceName {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.sourceGroup {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--figma-color-text-secondary);
+  text-overflow: ellipsis;
+}
+
+.sourceLeaf {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--figma-color-text);
+  text-overflow: ellipsis;
+}
+
+.sourceMeta {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--figma-color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.addRow {
+  align-self: flex-start;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--border-radius-4);
+  background: none;
+  color: var(--figma-color-text);
+  font: inherit;
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+  cursor: pointer;
+}
+
+.addRow:hover {
+  background: var(--figma-color-bg-hover);
+}
+
+.addRow:focus-visible {
+  outline: 2px solid var(--figma-color-border-selected);
+  outline-offset: -1px;
+}
+
+/* Where these are used: the library Disclosure, aligned to the form's edge. */
+
+.usage {
+  margin: 0 calc(-1 * var(--space-16));
+}
+
+.usageRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+}
+
+.usageRow {
+  display: flex;
+  justify-content: space-between;
+  max-width: 320px;
+}
+
+.usageValue {
+  font-variant-numeric: tabular-nums;
+}
+
+.usageNote {
+  max-width: 420px;
+  margin-top: var(--space-4);
+  color: var(--figma-color-text-secondary);
 }
 
 /* Danger message box. The library's Banner only has success and warning variants. */
@@ -107,34 +300,39 @@
   color: var(--figma-color-text-danger);
 }
 
-.centered {
+/* Progress, in the footer. Every line keeps one height so nothing moves while counts update. */
+
+.progressRow {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-12);
-  padding: 48px var(--space-16);
-  text-align: center;
-}
-
-.loading {
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-/* Progress. Every line keeps one height so nothing moves while counts update. */
-
-.progress {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: var(--space-8);
-  width: min(100%, 420px);
-  margin: 0 auto;
-  padding: 48px 0;
+  min-height: 24px;
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+  font-variant-numeric: tabular-nums;
+}
+
+.progressText {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.progressCopy {
+  color: var(--figma-color-text-secondary);
+}
+
+.progressWhere {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--figma-color-text-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .progressTrack {
-  width: 100%;
+  flex: 1;
   height: 4px;
   border-radius: 2px;
   background: var(--figma-color-bg-tertiary);
@@ -147,43 +345,58 @@
   transition: width 120ms linear;
 }
 
-.progressLine {
-  width: 100%;
-  min-height: 16px;
-  font-size: var(--font-size-11);
-  line-height: var(--line-height-16);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Picker: a full-window view that slides in over the form. */
+
+.pickerView {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--figma-color-bg);
+  animation: pickerIn 150ms ease-out;
+}
+
+@keyframes pickerIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pickerView {
+    animation: fadeIn 150ms ease-out;
+  }
+
   .progressFill {
     transition: none;
   }
 }
 
-.unreadable {
-  margin: var(--space-4) 0 0;
-  padding-left: var(--space-16);
-}
-
-.unreadable li {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Picker */
-
-.picker {
+.pickerTop {
   display: flex;
-  flex-direction: column;
-  /* Fill the plugin window, less a margin, so long variable names fit. */
-  width: calc(100vw - 48px);
-  max-height: calc(100vh - 48px);
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-8) var(--space-4);
+}
+
+.flip {
+  display: flex;
+  transform: scaleX(-1);
 }
 
 .pickerSearch {
@@ -194,13 +407,35 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-8);
 }
 
 .pickerHeader {
-  padding: var(--space-8) var(--space-12) var(--space-4) var(--space-16);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  padding: var(--space-12) var(--space-16) var(--space-4);
+}
+
+.pickerRowButton {
+  display: block;
+  width: calc(100% - var(--space-16));
+  margin: 0 var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--border-radius-4);
+  background: none;
+  color: var(--figma-color-text);
+  font: inherit;
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-16);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickerRowButton:hover {
+  background: var(--figma-color-bg-hover);
+}
+
+.pickerRowButton:focus-visible {
+  outline: 2px solid var(--figma-color-border-selected);
+  outline-offset: -2px;
 }
 
 .pickerRow {
@@ -210,21 +445,10 @@
   min-width: 0;
 }
 
-.swatch {
-  flex: 0 0 14px;
-  height: 14px;
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 1px var(--figma-color-border);
-}
-
-.typeBadge {
+.typeIcon {
+  display: flex;
   flex-shrink: 0;
-  padding: 0 var(--space-4);
-  border-radius: 3px;
-  background: var(--figma-color-bg-secondary);
-  color: var(--figma-color-text-secondary);
-  font-size: 9px;
-  font-weight: var(--font-weight-bold);
+  color: var(--figma-color-icon-secondary);
 }
 
 .pickerName {
@@ -232,22 +456,25 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pickerValue {
   flex-shrink: 0;
   max-width: 40%;
   overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--figma-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .pickerEmpty {
-  padding: var(--space-24);
+  padding: var(--space-24) var(--space-16);
 }
 
 .pickerFooter {
-  padding: var(--space-8);
+  padding: var(--space-12) var(--space-16);
   border-top: var(--border-width-1) solid var(--figma-color-border);
 }
 
@@ -393,8 +620,4 @@
   color: var(--figma-color-text-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.previewCountWarn {
-  color: var(--figma-color-text-danger);
 }

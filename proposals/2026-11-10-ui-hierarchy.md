@@ -1,6 +1,6 @@
 # UI hierarchy proposal: Variable Change-o-Matic
 
-Status: phases 1 and 2 done (2026-11-10). Phase 3 waited on decisions 2–4; Jason answered them on 2026-11-19 (see "Decisions for you").
+Status: phases 1 and 2 done (2026-11-10). Phase 3 waited on decisions 2–4; Jason answered them on 2026-11-19 (see "Decisions for you"). Phase 3 built on 2026-11-20 on branch `308/phase-3`, on top of the #137 product calls; not yet checked in Figma. Where it departs from this proposal, see "Phase 3 as built" at the end.
 Phase 2 note: the confirmation dialog stays plain DOM, restyled to match the library, so its focus-safety tests keep running. Moving it to the library `Modal` needs a DOM test setup and belongs with phase 3's copy changes.
 Kept outside `specs/` because it is a proposal, not a spec.
 
@@ -216,3 +216,17 @@ Decisions recorded the same day in `product-description/bug-triage.md` also chan
 - I didn't check how long a scan takes on a large real file, which decision 2 depends on.
 - create-figma-plugin's exact spacing values and its UI3 match are taken from its component exports and docs, not from a test build.
 - Contrast of the proposed token pairs was not measured. They are Figma's own tokens, so they should match Figma's panels.
+
+## Phase 3 as built (2026-11-20)
+
+Built as proposed, with the 2026-11-19 decisions and the #137 calls where they differ:
+
+- **Steps.** "Keep this variable" and "Merge these into it" as sentence-case bold labels in primary text; 16px between steps, 8px within. The keep card is the one filled surface, leaf name first, group and collection muted, value trailing for non-colors; clicking it opens the picker, and a muted "Change" shows on hover. Sources are plain rows with the group muted before the leaf, the collection trailing before a check and one number after it ("21 references", "unused", or "8 can’t be merged" in red), and a remove button.
+- **Check references stays a button** (decision 2), labelled "Check references" instead of "Preview". The breakdown sits in a closed "Where these are used" disclosure, with a note that inherited bindings aren't counted again.
+- **Footer.** One action: "Check references" before a check, "Check again" when the counts are out of date (B-06) or something stops the merge (B-05), otherwise "Merge and delete N variables" in danger red under a one-line consequence. Check and merge progress show in the footer with the form disabled above it. Result screens put their actions there too.
+- **Confirmation.** Every merge is confirmed (B-03), so the proposal's threshold doesn't apply. The dialog stays the plain-DOM one restyled in phase 2, not the library `Modal`, because its focus-safety tests (B-01: Cancel focused, Enter not intercepted) run against it; moving it needs a DOM test setup first.
+- **Picker.** A full-window view (decision 3) that slides in over 150ms (a fade with reduced motion), with back and a title, search focused on open, and "Add N" (off with nothing ticked) for several. Type icons show only in the keep picker. Escape goes back, the arrow keys move between rows, and focus returns to the opener.
+- **Results.** Follow B-22 rather than section 6: a success banner with per-source counts, a warning banner for a safe stop, a danger box for an incomplete merge, grouped and linked problems with Copy all, and "Back to merge" alongside "Start over".
+- **Errors** sit at the foot of the form, by the footer. The empty state is left-aligned and says new variables appear when you come back to the window.
+
+Not verified in Figma: the browser screenshots used approximate Figma theme tokens, so contrast, spacing against Figma's own panels, and the picker animation still need a look in the real plugin window.

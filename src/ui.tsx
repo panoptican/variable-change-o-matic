@@ -8,6 +8,7 @@ import {
   Button,
   Columns,
   Container,
+  Disclosure,
   IconButton,
   IconClose16,
   IconInfo16,
@@ -23,14 +24,15 @@ import type { MessageToMain, MessageToUI } from "./messages";
 import type { PluginCollection, PluginVariable, VariableResolvedType } from "./types";
 import type { ProgressDetail } from "./traverse";
 import { groupIssuesBySource } from "./issues";
-import { blockingIssues, publishedSources, type PreviewReport } from "./preview";
-import { mergeConfirmation } from "./ui/confirm-copy";
-import { IssueList } from "./ui/issue-list";
+import { blockingIssues, publishedSources, rewriteCount, type PreviewReport } from "./preview";
 import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
+import { mergeConfirmation } from "./ui/confirm-copy";
 import { DangerBox } from "./ui/danger-box";
+import { IssueList } from "./ui/issue-list";
 import { ResultsView, type MergeSummary } from "./ui/results";
 import { reconcileSelection } from "./ui/selection";
+import { displayValue, nameList, splitName } from "./ui/names";
 import styles from "./ui/styles.css";
 
 type InlineError = { title: string; message: string };
@@ -39,6 +41,7 @@ type PickerRequest = {
   /** Variables not to offer. The list itself is read live, so a refresh reaches an open picker. */
   exclude?: string[];
   mode: "single" | "multi";
+  title: string;
   typeFilter?: VariableResolvedType;
   onSelect: (vars: PluginVariable[]) => void;
 };
@@ -54,14 +57,13 @@ const droppedNotice = (names: string[]) =>
 
 function Plugin() {
   const [collections, setCollections] = useState<PluginCollection[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
   const [keepVar, setKeepVar] = useState<PluginVariable | null>(null);
   const [mergeVars, setMergeVars] = useState<PluginVariable[]>([]);
   const [previewCounts, setPreviewCounts] = useState<PreviewReport | null>(null);
   const [summary, setSummary] = useState<MergeSummary | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   // Anything that stopped before the file changed (a failed check, a refused merge) is
-  // shown here, on the form, with the user's choices intact.
+  // shown above the footer, with the user's choices intact.
   const [inlineError, setInlineError] = useState<InlineError | null>(null);
   // A neutral note about the form itself, such as a chosen variable that has gone.
   const [notice, setNotice] = useState<string | null>(null);
@@ -69,6 +71,8 @@ function Plugin() {
   const [cancelRequested, setCancelRequested] = useState(false);
   // B-06: the file changed in a way that can change the counts since they were checked.
   const [previewStale, setPreviewStale] = useState(false);
+  // Read out by screen readers when it changes; the screens themselves change silently.
+  const [announcement, setAnnouncement] = useState("");
   // Variable lists received, and how many had arrived when the result screen opened.
   const loads = useRef(0);
   const summaryLoads = useRef(0);
@@ -77,6 +81,7 @@ function Plugin() {
   // Latest list, for handlers created before it arrived.
   const collectionsRef = useRef<PluginCollection[]>([]);
   collectionsRef.current = collections;
+  const errorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
@@ -91,18 +96,25 @@ function Plugin() {
         setProgress({ operation: msg.operation, scanned: msg.scanned, total: msg.total, detail: msg.detail });
       } else if (msg.type === "scan-canceled") {
         setProgress(null);
-        setIsLoading(false);
+        setAnnouncement("Check canceled.");
       } else if (msg.type === "scan-complete") {
         setProgress(null);
         setPreviewCounts(msg.report);
         setPreviewStale(false);
-        setIsLoading(false);
+        const problems = blockingIssues(msg.report).length;
+        setAnnouncement(
+          problems
+            ? `${plural(problems, "problem")} stop this merge.`
+            : `References checked. ${plural(rewriteCount(msg.report), "reference")} will move.`
+        );
       } else if (msg.type === "merge-complete") {
         setProgress(null);
-        setIsLoading(false);
         summaryLoads.current = loads.current;
         if (merging.current) setSummary({ ...merging.current, result: msg.result });
         if (msg.recordId) postToMain({ type: "result-seen", id: msg.recordId });
+        setAnnouncement(
+          msg.result.outcome === "complete" ? "Merge complete." : msg.result.outcome === "stopped" ? "Merge stopped. Nothing changed." : "Merge incomplete."
+        );
       } else if (msg.type === "last-merge") {
         // B-09: a result an earlier session never showed. Only shown on an idle form.
         if (!merging.current) {
@@ -113,18 +125,18 @@ function Plugin() {
         }
       } else if (msg.type === "merge-failed") {
         setProgress(null);
-        setIsLoading(false);
         const empty = { outcome: "incomplete" as const, replacedCount: 0, replacedPerVariable: {}, deletedCount: 0, deletedIds: [], issues: [] };
         if (merging.current) setSummary({ ...merging.current, result: empty, failure: msg.message });
+        setAnnouncement("Merge stopped unexpectedly.");
       } else if (msg.type === "merge-refused") {
         setProgress(null);
-        setIsLoading(false);
         setPreviewCounts(null);
         setInlineError({ title: "Couldn’t merge", message: msg.message });
+        setAnnouncement(`Couldn’t merge. ${msg.message}`);
       } else if (msg.type === "scan-failed") {
         setProgress(null);
-        setIsLoading(false);
         setInlineError({ title: "Couldn’t check references", message: msg.message });
+        setAnnouncement(`Couldn’t check references. ${msg.message}`);
       }
     }
     window.addEventListener("message", onMessage);
@@ -164,6 +176,11 @@ function Plugin() {
     }
   }, [collections]);
 
+  // An error appears at the foot of the form, by the action that caused it.
+  useEffect(() => {
+    if (inlineError) errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [inlineError]);
+
   function resetAndRefresh() {
     setKeepVar(null);
     setMergeVars([]);
@@ -190,25 +207,29 @@ function Plugin() {
     postToMain({ type: "select-node", nodeId });
   }
 
-  function chooseKeep(v: PluginVariable | null) {
+  function chooseKeep(v: PluginVariable) {
+    if (v.id === keepVar?.id) return;
     setKeepVar(v);
+    // Sources were chosen for the old keep variable's type; a new one starts the list again.
     setMergeVars([]);
     setPreviewCounts(null);
+    setInlineError(null);
   }
 
   function updateMerge(vars: PluginVariable[]) {
     setMergeVars(vars);
     setPreviewCounts(null);
+    setInlineError(null);
   }
 
-  function preview() {
-    setIsLoading(true);
+  function check() {
+    if (!keepVar) return;
     setInlineError(null);
     setNotice(null);
     setCancelRequested(false);
-    // Switch to the progress screen on the click, before main sends its first update.
+    // Show progress in the footer on the click, before main sends its first update.
     setProgress({ operation: "scan", scanned: 0, total: 0 });
-    postToMain({ type: "scan-references", keepId: keepVar!.id, sourceIds: mergeVars.map((v) => v.id) });
+    postToMain({ type: "scan-references", keepId: keepVar.id, sourceIds: mergeVars.map((v) => v.id) });
   }
 
   async function merge() {
@@ -216,7 +237,6 @@ function Plugin() {
     // B-03: every merge deletes its sources, so every merge is confirmed.
     const confirmed = await showConfirmation({ ...mergeConfirmation(keepVar, mergeVars, previewCounts), confirmText: "Merge", cancelText: "Cancel", destructive: true });
     if (!confirmed) return;
-    setIsLoading(true);
     setInlineError(null);
     setNotice(null);
     merging.current = { keep: keepVar, sources: mergeVars };
@@ -225,7 +245,7 @@ function Plugin() {
   }
 
   function openKeepPicker() {
-    setPicker({ mode: "single", onSelect: (v) => chooseKeep(v[0]) });
+    setPicker({ mode: "single", title: "Choose variable to keep", onSelect: (v) => chooseKeep(v[0]) });
   }
 
   function openMergePicker() {
@@ -233,8 +253,12 @@ function Plugin() {
     setPicker({
       exclude: [keepVar.id, ...mergeVars.map((v) => v.id)],
       mode: "multi",
+      title: `Merge into ${splitName(keepVar.name).leaf}`,
       typeFilter: keepVar.resolvedType,
-      onSelect: (vars) => updateMerge([...mergeVars, ...vars]),
+      // B-19: Add is off with nothing ticked, so the counts can't be cleared for nothing.
+      onSelect: (vars) => {
+        if (vars.length) updateMerge([...mergeVars, ...vars]);
+      },
     });
   }
 
@@ -246,147 +270,101 @@ function Plugin() {
     summary && loads.current > summaryLoads.current
       ? summary.sources.filter((s) => summary.result.deletedIds.includes(s.id) && present.has(s.id)).map((s) => s.name)
       : [];
+  const busy = progress !== null;
+  const cancelScan =
+    progress?.operation === "scan"
+      ? () => {
+          setCancelRequested(true);
+          postToMain({ type: "cancel-scan" });
+        }
+      : undefined;
 
   let body: ComponentChildren;
-  if (progress) {
-    body = (
-      <ProgressView
-        progress={progress}
-        cancelRequested={cancelRequested}
-        onCancel={
-          progress.operation === "scan"
-            ? () => {
-                setCancelRequested(true);
-                postToMain({ type: "cancel-scan" });
-              }
-            : undefined
-        }
-      />
-    );
-  } else if (summary) {
-    body = <ResultsView summary={summary} undone={undone} onBack={backToMerge} onReset={resetAndRefresh} onSelectNode={selectNode} />;
+  let footer: ComponentChildren = null;
+  if (summary) {
+    body = <ResultsView summary={summary} undone={undone} onSelectNode={selectNode} />;
+    footer =
+      summary.result.outcome === "complete" && !summary.failure ? (
+        <Button secondary fullWidth onClick={resetAndRefresh}>
+          Start another merge
+        </Button>
+      ) : (
+        <Columns space="extraSmall">
+          <Button secondary fullWidth onClick={backToMerge}>
+            Back to merge
+          </Button>
+          <Button secondary fullWidth onClick={resetAndRefresh}>
+            Start over
+          </Button>
+        </Columns>
+      );
   } else if (!collections.some((c) => c.variables.length > 0)) {
     body = (
-      <div class={styles.centered}>
-        <Text align="center">
-          <Muted>No variables found in this file.</Muted>
+      <Stack space="small">
+        <Text>
+          <Bold>No variables yet</Bold>
         </Text>
-        <Text align="center">
-          <Muted>Create some variables in Figma, then reopen this plugin.</Muted>
+        <Text>
+          <Muted>This file has no local variables. Create some in Figma and they appear here when you come back to this window.</Muted>
         </Text>
-      </div>
+      </Stack>
     );
   } else {
     body = (
-      <div class={isLoading ? styles.loading : undefined}>
-        <Stack space="small">
-          {inlineError && <DangerBox title={inlineError.title} message={inlineError.message} onDismiss={() => setInlineError(null)} />}
-          {notice && (
-            <Banner icon={<IconInfo16 />}>
-              {notice}
-            </Banner>
-          )}
-
-          <Section label="Keep this variable">
-            {keepVar ? (
-              <div class={styles.selected}>
-                {/* Library Text trims to cap height, so stacked lines need Stack spacing. */}
-                <div class={styles.selectedInfo}>
-                  <Stack space="extraSmall">
-                    <Text>
-                      <span class={styles.truncate} title={keepVar.name}>
-                        <Bold>{keepVar.name}</Bold>
-                      </span>
-                    </Text>
-                    <Text>
-                      <Muted>{keepVar.collectionName}</Muted>
-                    </Text>
-                  </Stack>
-                </div>
-                <IconButton onClick={() => chooseKeep(null)} aria-label="Clear">
-                  <IconClose16 />
-                </IconButton>
-              </div>
-            ) : (
-              <Button secondary fullWidth onClick={openKeepPicker}>
-                Select a variable to keep…
-              </Button>
-            )}
-          </Section>
-
-          {keepVar && (
-            <Section label="Merge these into it">
-              {mergeVars.length > 0 && (
-                <div class={styles.chips}>
-                  {mergeVars.map((v) => (
-                    <span key={v.id} class={styles.chip}>
-                      {v.name}
-                      <button
-                        class={styles.chipRemove}
-                        aria-label={`Remove ${v.name}`}
-                        onClick={() => updateMerge(mergeVars.filter((m) => m.id !== v.id))}
-                      >
-                        <IconClose16 />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <Button secondary fullWidth onClick={openMergePicker}>
-                {mergeVars.length ? "+ Add more…" : "Select variables to merge…"}
-              </Button>
-            </Section>
-          )}
-
-          {previewCounts && mergeVars.length > 0 && <PreviewTable vars={mergeVars} report={previewCounts} />}
-          {previewCounts && previewStale && (
-            <Banner icon={<IconInfo16 />}>
-              <Bold>The file changed after this check.</Bold>
-              {" Check references again for current counts before merging."}
-            </Banner>
-          )}
-          {previewCounts && <PublishedNotice vars={mergeVars} report={previewCounts} />}
-          {previewCounts && blockers.length > 0 && (
-            <Stack space="small">
-              <Banner icon={<IconWarning16 />} variant="warning">
-                <Bold>{`Merge is off: ${plural(blockers.length, "problem")} would stop it.`}</Bold>
-                {" Fix them in Figma and check again, or remove the sources they belong to."}
-              </Banner>
-              <IssueList
-                issues={blockers}
-                groups={groupIssuesBySource(blockers, mergeVars)}
-                copyHeading={`Variable Change-o-Matic: problems that stop merging ${mergeVars.map((v) => v.name).join(", ")} into ${keepVar?.name}`}
-                onSelectNode={selectNode}
-              />
-            </Stack>
-          )}
-
-          {keepVar && mergeVars.length > 0 && (
-            <Columns space="extraSmall">
-              <Button secondary fullWidth onClick={preview}>
-                Preview
-              </Button>
-              <Button danger fullWidth disabled={!previewCounts || previewStale || blockers.length > 0} onClick={merge}>
-                Merge
-              </Button>
-            </Columns>
-          )}
-        </Stack>
-      </div>
+      <MergeForm
+        busy={busy}
+        notice={notice}
+        keepVar={keepVar}
+        mergeVars={mergeVars}
+        report={previewCounts}
+        blockers={blockers}
+        onChooseKeep={openKeepPicker}
+        onAddSources={openMergePicker}
+        onRemoveSource={(id) => updateMerge(mergeVars.filter((m) => m.id !== id))}
+        onSelectNode={selectNode}
+      />
     );
+    if (keepVar && mergeVars.length > 0) {
+      footer = busy ? (
+        <FooterProgress progress={progress!} cancelRequested={cancelRequested} onCancel={cancelScan} />
+      ) : (
+        <FormFooter
+          keepVar={keepVar}
+          mergeVars={mergeVars}
+          report={previewCounts}
+          stale={previewStale}
+          problems={blockers.length}
+          onCheck={check}
+          onMerge={merge}
+        />
+      );
+    }
   }
 
   return (
-    <Fragment>
-      <Container space="medium">
-        <VerticalSpace space="medium" />
-        {body}
-        <VerticalSpace space="medium" />
-      </Container>
+    <div class={styles.app}>
+      <div class={styles.scroll} aria-hidden={picker ? true : undefined}>
+        <Container space="medium">
+          <VerticalSpace space="medium" />
+          {body}
+          {inlineError && !summary && (
+            <div ref={errorRef} class={styles.inlineError}>
+              <DangerBox title={inlineError.title} message={inlineError.message} onDismiss={() => setInlineError(null)} />
+            </div>
+          )}
+          <VerticalSpace space="medium" />
+        </Container>
+      </div>
+      {footer && (
+        <div class={styles.footer} aria-hidden={picker ? true : undefined}>
+          {footer}
+        </div>
+      )}
       {picker && (
         <Picker
           collections={collections.map((c) => ({ ...c, variables: c.variables.filter((v) => !picker.exclude?.includes(v.id)) }))}
           mode={picker.mode}
+          title={picker.title}
           typeFilter={picker.typeFilter}
           onSelect={(vars) => {
             setPicker(null);
@@ -395,144 +373,317 @@ function Plugin() {
           onClose={() => setPicker(null)}
         />
       )}
-    </Fragment>
-  );
-}
-
-function Section({ label, children }: { label: string; children: ComponentChildren }) {
-  return (
-    <Stack space="extraSmall">
-      <Text>
-        <Muted>
-          <Bold>{label}</Bold>
-        </Muted>
-      </Text>
-      {children}
-    </Stack>
-  );
-}
-
-function PreviewTable({ vars, report }: { vars: PluginVariable[]; report: PreviewReport }) {
-  const totals = { nodes: 0, styles: 0, aliases: 0 };
-  const rows = vars.map((v) => {
-    const source = report.sources[v.id] ?? { nodes: 0, styles: 0, aliases: 0, blockers: [] };
-    totals.nodes += source.nodes;
-    totals.styles += source.styles;
-    totals.aliases += source.aliases;
-    const blocked = source.blockers.length ? ` · ${source.blockers.length.toLocaleString()} can’t be merged` : "";
-    return <PreviewRow key={v.id} name={v.name} count={breakdown(source) + blocked} warn={source.blockers.length > 0} />;
-  });
-  return (
-    <div class={styles.preview}>
-      <Stack space="extraSmall">
-        {rows}
-        <div class={styles.previewTotal}>
-          <Bold>
-            <PreviewRow name="Will be rewritten" count={breakdown(totals)} />
-          </Bold>
-        </div>
-      </Stack>
+      <div class={styles.srOnly} role="status" aria-live="polite">
+        {announcement}
+      </div>
     </div>
   );
 }
 
-const names = (vars: PluginVariable[], ids: string[]) => vars.filter((v) => ids.includes(v.id)).map((v) => v.name).join(", ");
+/** The two steps: the variable to keep, then the ones to merge into it, with what checking found. */
+function MergeForm({
+  busy,
+  notice,
+  keepVar,
+  mergeVars,
+  report,
+  blockers,
+  onChooseKeep,
+  onAddSources,
+  onRemoveSource,
+  onSelectNode,
+}: {
+  busy: boolean;
+  notice: string | null;
+  keepVar: PluginVariable | null;
+  mergeVars: PluginVariable[];
+  report: PreviewReport | null;
+  blockers: ReturnType<typeof blockingIssues>;
+  onChooseKeep: () => void;
+  onAddSources: () => void;
+  onRemoveSource: (id: string) => void;
+  onSelectNode: (nodeId: string) => void;
+}) {
+  return (
+    // Disabled while a check or merge runs; the footer shows the progress.
+    <fieldset class={styles.form} disabled={busy}>
+      {notice && <Banner icon={<IconInfo16 />}>{notice}</Banner>}
+
+      <Step label="Keep this variable">
+        {keepVar ? (
+          <KeepCard variable={keepVar} onChange={onChooseKeep} />
+        ) : (
+          <Button secondary fullWidth onClick={onChooseKeep}>
+            Choose variable to keep
+          </Button>
+        )}
+      </Step>
+
+      {keepVar && (
+        <Step label="Merge these into it">
+          {mergeVars.length > 0 && (
+            <ul class={styles.sourceList}>
+              {mergeVars.map((v) => (
+                <SourceRow key={v.id} variable={v} counts={report?.sources[v.id]} onRemove={() => onRemoveSource(v.id)} />
+              ))}
+            </ul>
+          )}
+          {mergeVars.length > 0 ? (
+            <button class={styles.addRow} onClick={onAddSources}>
+              + Add variables
+            </button>
+          ) : (
+            <Button secondary fullWidth onClick={onAddSources}>
+              Choose variables to merge
+            </Button>
+          )}
+        </Step>
+      )}
+
+      {report && mergeVars.length > 0 && <UsageDetails report={report} />}
+      {report && <PublishedNotice vars={mergeVars} report={report} />}
+      {report && blockers.length > 0 && keepVar && (
+        <Step label="What stops this merge">
+          <IssueList
+            issues={blockers}
+            groups={groupIssuesBySource(blockers, mergeVars)}
+            copyHeading={`Variable Change-o-Matic: problems that stop merging ${mergeVars.map((v) => v.name).join(", ")} into ${keepVar.name}`}
+            onSelectNode={onSelectNode}
+          />
+        </Step>
+      )}
+    </fieldset>
+  );
+}
+
+/** Step labels lead in sentence-case bold, primary text, 8px above their content. */
+function Step({ label, children }: { label: string; children: ComponentChildren }) {
+  return (
+    <section class={styles.step}>
+      <Text>
+        <Bold>{label}</Bold>
+      </Text>
+      {children}
+    </section>
+  );
+}
+
+function Swatch({ variable: v }: { variable: PluginVariable }) {
+  return v.resolvedType === "COLOR" && v.colorHex ? <span class={styles.swatch} style={{ backgroundColor: v.colorHex }} /> : null;
+}
+
+/**
+ * The one filled surface in the form. The leaf name reads first; the group and collection
+ * follow, muted. Clicking it changes the variable, so there is no × to clear it by accident.
+ */
+function KeepCard({ variable: v, onChange }: { variable: PluginVariable; onChange: () => void }) {
+  const { group, leaf } = splitName(v.name);
+  const value = v.resolvedType === "COLOR" ? null : displayValue(v);
+  return (
+    <button class={styles.keepCard} onClick={onChange} title={`${v.name} · ${v.collectionName}`} aria-label={`${v.name} in ${v.collectionName}. Change the variable to keep`}>
+      <Swatch variable={v} />
+      <span class={styles.keepText}>
+        <span class={styles.keepLeaf}>{leaf}</span>
+        <span class={styles.keepMeta}>
+          {group && <span class={styles.keepGroup}>{group}</span>}
+          {/* Flex trims a leading space, so the separator's spaces are non-breaking. */}
+          <span class={styles.keepCollection}>{group ? `\u00a0·\u00a0${v.collectionName}` : v.collectionName}</span>
+        </span>
+      </span>
+      {value && <span class={styles.keepValue}>{value}</span>}
+      <span class={styles.keepChange} aria-hidden="true">
+        Change
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A plain row per source: swatch, name (the group truncates before the leaf), then the
+ * collection before a check, or one number after it, then remove.
+ */
+function SourceRow({ variable: v, counts, onRemove }: { variable: PluginVariable; counts?: PreviewReport["sources"][string]; onRemove: () => void }) {
+  const { group, leaf } = splitName(v.name);
+  let meta: ComponentChildren = <Muted>{v.collectionName}</Muted>;
+  if (counts) {
+    const total = counts.nodes + counts.styles + counts.aliases;
+    if (counts.blockers.length) meta = <span class={styles.dangerText}>{`${counts.blockers.length.toLocaleString()} can’t be merged`}</span>;
+    else if (total === 0) meta = <Muted>unused</Muted>;
+    else meta = plural(total, "reference");
+  }
+  return (
+    <li class={styles.sourceRow}>
+      <Swatch variable={v} />
+      <span class={styles.sourceName} title={v.name}>
+        {group && <span class={styles.sourceGroup}>{`${group}/`}</span>}
+        <span class={styles.sourceLeaf}>{leaf}</span>
+      </span>
+      <span class={styles.sourceMeta}>{meta}</span>
+      <IconButton onClick={onRemove} aria-label={`Remove ${v.name}`} title="Remove">
+        <IconClose16 />
+      </IconButton>
+    </li>
+  );
+}
+
+/** The layer, style and alias split, closed by default; the rows show one number each. */
+function UsageDetails({ report }: { report: PreviewReport }) {
+  const [open, setOpen] = useState(false);
+  const totals = Object.values(report.sources).reduce(
+    (sum, source) => ({ nodes: sum.nodes + source.nodes, styles: sum.styles + source.styles, aliases: sum.aliases + source.aliases }),
+    { nodes: 0, styles: 0, aliases: 0 }
+  );
+  return (
+    <div class={styles.usage}>
+      <Disclosure open={open} title="Where these are used" onClick={() => setOpen(!open)}>
+        <div class={styles.usageRows}>
+          <UsageRow label="Layers" value={totals.nodes} />
+          <UsageRow label="Styles" value={totals.styles} />
+          <UsageRow label="Variable aliases" value={totals.aliases} />
+          <div class={styles.usageNote}>Layers that take a binding from a style or main component move with it, so they aren’t counted again.</div>
+        </div>
+      </Disclosure>
+    </div>
+  );
+}
+
+function UsageRow({ label, value }: { label: string; value: number }) {
+  return (
+    <div class={styles.usageRow}>
+      <span>{label}</span>
+      <span class={styles.usageValue}>{value.toLocaleString()}</span>
+    </div>
+  );
+}
 
 /** B-08: deleting a published variable breaks other files once the library update is published. */
 function PublishedNotice({ vars, report }: { vars: PluginVariable[]; report: PreviewReport }) {
   const { published, unknown } = publishedSources(report);
   if (!published.length && !unknown.length) return null;
+  const named = (ids: string[]) => vars.filter((v) => ids.includes(v.id)).map((v) => v.name).join(", ");
+  const it = published.length === 1 ? "it" : "them";
   return (
     <Banner icon={<IconWarning16 />} variant="warning">
       {published.length > 0 && (
         <Fragment>
-          <Bold>{`Published: ${names(vars, published)}.`}</Bold>
-          {` Merging deletes ${published.length === 1 ? "it" : "them"}. Files that use ${published.length === 1 ? "it" : "them"} from this library lose ${published.length === 1 ? "it" : "them"} once you publish the update, and this plugin can’t check those files.`}
+          <Bold>{`Published: ${named(published)}.`}</Bold>
+          {` Merging deletes ${it}. Files that use ${it} from this library lose ${it} once you publish the update, and this plugin can’t check those files.`}
         </Fragment>
       )}
-      {unknown.length > 0 && ` Couldn’t check whether ${names(vars, unknown)} ${unknown.length === 1 ? "is" : "are"} published.`}
+      {unknown.length > 0 && ` Couldn’t check whether ${named(unknown)} ${unknown.length === 1 ? "is" : "are"} published.`}
     </Banner>
   );
 }
 
-/** "21 references (18 layers, 2 styles, 1 alias)": what the merge will rewrite. */
-function breakdown({ nodes, styles: styleCount, aliases }: { nodes: number; styles: number; aliases: number }): string {
-  return `${plural(nodes + styleCount + aliases, "reference")} (${plural(nodes, "layer")}, ${plural(styleCount, "style")}, ${plural(aliases, "alias", "aliases")})`;
-}
-
-/** Name truncates; the count never wraps. */
-function PreviewRow({ name, count, warn }: { name: string; count: string; warn?: boolean }) {
+/**
+ * One action, stated as its consequence. Before a check it is "Check references"; once the
+ * counts are current and nothing stops the merge, it is the merge itself, in danger red,
+ * the only red in the window.
+ */
+function FormFooter({
+  keepVar,
+  mergeVars,
+  report,
+  stale,
+  problems,
+  onCheck,
+  onMerge,
+}: {
+  keepVar: PluginVariable;
+  mergeVars: PluginVariable[];
+  report: PreviewReport | null;
+  stale: boolean;
+  problems: number;
+  onCheck: () => void;
+  onMerge: () => void;
+}) {
+  let line: ComponentChildren;
+  let action: ComponentChildren;
+  const checkAgain = (
+    <Button secondary fullWidth onClick={onCheck}>
+      Check again
+    </Button>
+  );
+  if (!report) {
+    line = <Muted>Check where these are used before merging.</Muted>;
+    action = (
+      <Button secondary fullWidth onClick={onCheck}>
+        Check references
+      </Button>
+    );
+  } else if (stale) {
+    line = <Muted>The file changed after the last check.</Muted>;
+    action = checkAgain;
+  } else if (problems) {
+    line = <span class={styles.dangerText}>{`${plural(problems, "problem")} stop this merge. Fix them in Figma, or remove their sources, then check again.`}</span>;
+    action = checkAgain;
+  } else {
+    const leafs = mergeVars.map((v) => splitName(v.name).leaf);
+    line = `${plural(rewriteCount(report), "reference")} move to ${splitName(keepVar.name).leaf}. ${nameList(leafs)} ${mergeVars.length === 1 ? "is" : "are"} deleted.`;
+    action = (
+      <Button danger fullWidth onClick={onMerge}>
+        {`Merge and delete ${plural(mergeVars.length, "variable")}`}
+      </Button>
+    );
+  }
   return (
-    <Text>
-      <span class={styles.previewRow}>
-        <span class={styles.previewName} title={name}>
-          {name}
-        </span>
-        <span class={warn ? `${styles.previewCount} ${styles.previewCountWarn}` : styles.previewCount}>{count}</span>
-      </span>
-    </Text>
+    <div class={styles.footerStack}>
+      <div class={styles.footerLine}>{line}</div>
+      {action}
+    </div>
   );
 }
 
-const count = (n: number) => n.toLocaleString();
-
 /**
- * Progress arrives many times a second. Every line keeps one height and one place
- * whatever it says, so nothing jumps and Cancel stays under the pointer.
+ * Check and merge progress, in the footer, so the form stays in view. Every line keeps one
+ * height and one place whatever it says, so nothing jumps and Cancel stays under the pointer.
  */
-function ProgressView({
-  progress,
-  cancelRequested,
-  onCancel,
-}: {
-  progress: Progress;
-  cancelRequested: boolean;
-  onCancel?: () => void;
-}) {
+function FooterProgress({ progress, cancelRequested, onCancel }: { progress: Progress; cancelRequested: boolean; onCancel?: () => void }) {
   const { detail, scanned, total } = progress;
-  const title = progress.operation === "scan" ? "Finding references" : "Merging variables";
-  // Merge sends no layer counts when it reuses Preview's results, only while it walks the file.
+  const title = progress.operation === "scan" ? "Checking references" : "Merging";
+  // Merge sends no layer counts when it reuses the check's walk, only while it walks the file.
   let copy = progress.operation === "scan" ? "Starting…" : "Replacing references, then checking the whole file…";
   let where = "";
   let fraction = 0;
   if (detail?.phase === "collecting") {
-    copy = `Gathering layers · page ${detail.pageIndex + 1} of ${detail.pageCount}` + (total ? ` · ${count(total)} so far` : "");
+    copy = `Gathering layers · page ${detail.pageIndex + 1} of ${detail.pageCount}` + (total ? ` · ${total.toLocaleString()} so far` : "");
     where = detail.pageName;
     // Gathering is the quick first pass; give it the first tenth of the bar.
     fraction = (detail.pageIndex / Math.max(detail.pageCount, 1)) * 0.1;
   } else if (detail?.phase === "inspecting" && total > 0) {
-    const percent = Math.round((scanned / total) * 100);
-    copy = `Checking ${count(scanned)} of ${count(total)} layers · ${percent}%`;
+    copy = `${scanned.toLocaleString()} of ${total.toLocaleString()} layers · ${Math.round((scanned / total) * 100)}%`;
     where = detail.pageCount > 1 ? `${detail.pageName} · page ${detail.pageIndex + 1} of ${detail.pageCount}` : detail.pageName;
     fraction = 0.1 + (scanned / total) * 0.9;
   }
   return (
-    <div class={styles.progress}>
-      <LoadingIndicator />
-      <Text align="center">
-        <Bold>{title}</Bold>
-      </Text>
-      <div
-        class={styles.progressTrack}
-        role="progressbar"
-        aria-label={title}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(fraction * 100)}
-      >
-        <div class={styles.progressFill} style={{ width: `${fraction * 100}%` }} />
+    <div class={styles.footerStack}>
+      <div class={styles.progressRow}>
+        <LoadingIndicator />
+        <span class={styles.progressText}>
+          <Bold>{title}</Bold>
+          <span class={styles.progressCopy}>{`\u00a0·\u00a0${copy}`}</span>
+        </span>
+        <span class={styles.progressWhere} title={where}>
+          {where}
+        </span>
       </div>
-      <div class={styles.progressLine}>
-        <Muted>{copy}</Muted>
+      <div class={styles.progressRow}>
+        <div
+          class={styles.progressTrack}
+          role="progressbar"
+          aria-label={title}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(fraction * 100)}
+        >
+          <div class={styles.progressFill} style={{ width: `${fraction * 100}%` }} />
+        </div>
+        {onCancel && (
+          <Button secondary disabled={cancelRequested} onClick={onCancel}>
+            {cancelRequested ? "Canceling…" : "Cancel"}
+          </Button>
+        )}
       </div>
-      <div class={styles.progressLine} title={where}>
-        <Muted>{where}</Muted>
-      </div>
-      {onCancel && (
-        <Button secondary disabled={cancelRequested} onClick={onCancel}>
-          {cancelRequested ? "Canceling…" : "Cancel"}
-        </Button>
-      )}
     </div>
   );
 }
