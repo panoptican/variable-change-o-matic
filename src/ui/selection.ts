@@ -1,8 +1,11 @@
 import type { PluginCollection, PluginVariable } from "../types";
 
+/** Only the ID and name are needed, so a saved record's choices can be restored too. */
+type Named = Pick<PluginVariable, "id" | "name">;
+
 export interface Selection {
-  keep: PluginVariable | null;
-  sources: PluginVariable[];
+  keep: Named | null;
+  sources: Named[];
 }
 
 /**
@@ -10,7 +13,7 @@ export interface Selection {
  * values, and drop any that are gone. `dropped` names them so the window can say so.
  * If the keep variable is gone, the sources go too, since they were chosen for it.
  */
-export function reconcileSelection(selection: Selection, collections: PluginCollection[]): Selection & { dropped: string[] } {
+export function reconcileSelection(selection: Selection, collections: PluginCollection[]): { keep: PluginVariable | null; sources: PluginVariable[]; dropped: string[] } {
   const byId = new Map<string, PluginVariable>();
   for (const collection of collections) for (const variable of collection.variables) byId.set(variable.id, variable);
   const dropped: string[] = [];

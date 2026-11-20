@@ -6,6 +6,7 @@ import { CanceledError, type CancelToken } from "./traverse";
 import { executeMerge, MergeRefusedError } from "./replace";
 import { errorMessage } from "./issues";
 import { selectNode } from "./select";
+import { createRecord, markSeen, saveCheckpoint, saveRecord, unseenRecord } from "./last-merge";
 import { showUI } from "@create-figma-plugin/utilities";
 
 function postToUI(msg: MessageToUI) {
@@ -63,10 +64,23 @@ export default function () {
       try {
         const reuse = lastInspection ?? undefined;
         lastInspection = null;
+        // Names now, before the merge deletes the sources.
+        const named = (id: string) => ({ id, name: figma.variables.getVariableById(id)?.name ?? id });
+        const keep = named(msg.keepId);
+        const sources = [...new Set(msg.mergeIds)].map(named);
+        let recordId: string | undefined;
         const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "replace", scanned, total, detail });
-        }, reuse);
-        postToUI({ type: "merge-complete", result });
+        }, reuse, {
+          // B-09: a version to go back to, saved after every check and before the first write.
+          beforeWrite: () => saveCheckpoint(keep.name, sources.map((s) => s.name)),
+          onFinished: (finished) => {
+            const record = createRecord(keep, sources, finished);
+            saveRecord(record);
+            recordId = record.id;
+          },
+        });
+        postToUI({ type: "merge-complete", result, recordId });
       } catch (e) {
         if (e instanceof MergeRefusedError) postToUI({ type: "merge-refused", message: e.message });
         else postToUI({ type: "merge-failed", message: errorMessage(e) });
@@ -76,6 +90,11 @@ export default function () {
       }
     } else if (msg.type === "select-node") {
       await selectNode(msg.nodeId);
+    } else if (msg.type === "get-last-merge") {
+      const record = await unseenRecord();
+      if (record) postToUI({ type: "last-merge", record });
+    } else if (msg.type === "result-seen") {
+      await markSeen(msg.id);
     }
   };
 

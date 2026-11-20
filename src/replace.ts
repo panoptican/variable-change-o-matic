@@ -73,6 +73,19 @@ function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; d
   return { keep, deletionOrder: order.reverse() };
 }
 
+export interface MergeHooks {
+  /**
+   * Runs after every check has passed and just before the first write, such as saving a
+   * version. Throwing refuses the merge with nothing changed.
+   */
+  beforeWrite?: () => Promise<void>;
+  /**
+   * Runs synchronously inside the merge's undo step once the outcome is known, so a record
+   * of it is written even if the window closes and is undone together with the merge.
+   */
+  onFinished?: (result: MergeResult) => void;
+}
+
 /** A safe stop: nothing has been written, so there is no undo step to make. */
 function stopped(result: MergeResult): MergeResult {
   result.outcome = 'stopped';
@@ -88,7 +101,7 @@ function byNestingDepth(refs: VariableReference[]): VariableReference[] {
     .map(({ ref }) => ref);
 }
 
-export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback, reuse?: NodeInspection): Promise<MergeResult> {
+export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback, reuse?: NodeInspection, hooks: MergeHooks = {}): Promise<MergeResult> {
   const sourceIds = [...new Set(mergeIds)];
   const sourceSet = new Set(sourceIds);
   const initial = validateMerge(keepId, sourceIds);
@@ -140,8 +153,16 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     }
   }
   if (result.issues.length) return stopped(result);
-  // Loading fonts yields to Figma, so check the choices once more before writing.
-  const ready = targets.some(ref => ref.prepare) ? validateMerge(keepId, sourceIds) : checked;
+
+  if (hooks.beforeWrite) {
+    try {
+      await hooks.beforeWrite();
+    } catch (error) {
+      throw error instanceof MergeRefusedError ? error : new MergeRefusedError(errorMessage(error));
+    }
+  }
+  // Loading fonts and saving a version yield to Figma, so check the choices once more.
+  const ready = hooks.beforeWrite || targets.some(ref => ref.prepare) ? validateMerge(keepId, sourceIds) : checked;
 
   // Isolate this merge from earlier plugin writes. Inspection/safe stops do not
   // mutate the file, so begin the undo step only immediately before replacement.
@@ -195,6 +216,11 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
       report({ kind: 'failed', location: 'The final check', detail: errorMessage(error) });
     }
     if (result.issues.length) result.outcome = attempted > 0 || result.deletedCount > 0 ? 'incomplete' : 'stopped';
+    try {
+      hooks.onFinished?.(result);
+    } catch (error) {
+      console.warn(`Could not record the merge result: ${errorMessage(error)}`);
+    }
     return result;
   } finally {
     // Partial replacements and exceptional exits must also be undoable alone.

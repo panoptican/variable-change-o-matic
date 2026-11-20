@@ -48,7 +48,14 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
       if (this.missingFonts.has(key)) throw new Error(`The font "${key}" could not be loaded`);
       this.loadedFonts.push(key);
     },
-    root: { children: [{ children: nodes }] },
+    root: { children: [{ children: nodes }], pluginData: {} as Record<string, string>,
+      setPluginData(key: string, value: string) { this.pluginData[key] = value; },
+      getPluginData(key: string) { return this.pluginData[key] ?? ''; } },
+    clientStorage: { values: {} as Record<string, unknown>,
+      async getAsync(key: string) { return this.values[key]; },
+      async setAsync(key: string, value: unknown) { this.values[key] = value; } },
+    versions: [] as string[],
+    async saveVersionHistoryAsync(title: string) { this.versions.push(title); return { id: String(this.versions.length) }; },
     variables: {
       getVariableById: (id: string) => variables.get(id) ?? null,
       getLocalVariables: () => [...variables.values()],

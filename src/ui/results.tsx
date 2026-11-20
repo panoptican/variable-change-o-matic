@@ -1,18 +1,21 @@
 import { h } from "preact";
-import { Banner, Bold, Button, Columns, IconCheck16, IconWarning16, Stack } from "@create-figma-plugin/ui";
+import { Banner, Bold, Button, Columns, IconCheck16, IconWarning16, Muted, Stack, Text } from "@create-figma-plugin/ui";
 import type { MergeResult } from "../replace";
-import type { PluginVariable } from "../types";
 import { DangerBox } from "./danger-box";
 import { IssueList } from "./issue-list";
 import styles from "./styles.css";
 
+type Named = { id: string; name: string };
+
 /** What was merged and how it ended. Names are captured at merge time; sources may be gone since. */
 export interface MergeSummary {
-  keep: PluginVariable;
-  sources: PluginVariable[];
+  keep: Named;
+  sources: Named[];
   result: MergeResult;
   /** Set when the merge threw partway, so its counts are unknown. */
   failure?: string;
+  /** B-09: set when this is a saved result from an earlier session that the window never showed. */
+  recorded?: { at: string; issueCount: number };
 }
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n !== 1 ? "s" : ""}`;
@@ -33,13 +36,19 @@ export function ResultsView({
   onReset: () => void;
   onSelectNode: (nodeId: string) => void;
 }) {
-  const { keep, sources, result, failure } = summary;
+  const { keep, sources, result, failure, recorded } = summary;
+  const earlier = recorded && (
+    <Text>
+      <Muted>{`From the last merge in this file, ${new Date(recorded.at).toLocaleString()}. The plugin closed before showing it.`}</Muted>
+    </Text>
+  );
   const kept = sources.length - result.deletedCount;
   const copyHeading = `Variable Change-o-Matic: merging ${sources.map((s) => s.name).join(", ")} into ${keep.name}`;
 
   if (result.outcome === "complete" && !failure) {
     return (
       <Stack space="small">
+        {earlier}
         <Banner icon={<IconCheck16 />} variant="success">
           <Bold>{`Merged ${plural(result.deletedCount, "variable")} into ${keep.name}`}</Bold>
           {` ${plural(result.replacedCount, "reference")} now use it.`}
@@ -78,9 +87,15 @@ export function ResultsView({
 
   return (
     <Stack space="small">
+      {earlier}
       {banner}
       {result.outcome === "incomplete" && !failure && <SourceCounts sources={sources} result={result} />}
       {result.issues.length > 0 && <IssueList issues={result.issues} copyHeading={copyHeading} onSelectNode={onSelectNode} />}
+      {recorded && recorded.issueCount > result.issues.length && (
+        <Text>
+          <Muted>{`Only the first ${result.issues.length} of ${recorded.issueCount.toLocaleString()} problems were saved with this result.`}</Muted>
+        </Text>
+      )}
       <Columns space="extraSmall">
         <Button fullWidth onClick={onBack}>
           Back to merge
@@ -94,7 +109,7 @@ export function ResultsView({
 }
 
 /** One row per source: how many of its references moved, and whether it was deleted. */
-function SourceCounts({ sources, result }: { sources: PluginVariable[]; result: MergeResult }) {
+function SourceCounts({ sources, result }: { sources: Named[]; result: MergeResult }) {
   const deleted = new Set(result.deletedIds);
   return (
     <div class={styles.sourceCounts}>

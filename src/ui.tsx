@@ -23,7 +23,8 @@ import type { MessageToMain, MessageToUI } from "./messages";
 import type { PluginCollection, PluginVariable, VariableResolvedType } from "./types";
 import type { ProgressDetail } from "./traverse";
 import { groupIssuesBySource } from "./issues";
-import { blockingIssues, publishedSources, rewriteCount, type PreviewReport } from "./preview";
+import { blockingIssues, publishedSources, type PreviewReport } from "./preview";
+import { mergeConfirmation } from "./ui/confirm-copy";
 import { IssueList } from "./ui/issue-list";
 import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
@@ -87,6 +88,14 @@ function Plugin() {
         setProgress(null);
         setIsLoading(false);
         if (merging.current) setSummary({ ...merging.current, result: msg.result });
+        if (msg.recordId) postToMain({ type: "result-seen", id: msg.recordId });
+      } else if (msg.type === "last-merge") {
+        // B-09: a result an earlier session never showed. Only shown on an idle form.
+        if (!merging.current) {
+          const { keep, sources, result, at, issueCount, id } = msg.record;
+          setSummary({ keep, sources, result, recorded: { at, issueCount } });
+          postToMain({ type: "result-seen", id });
+        }
       } else if (msg.type === "merge-failed") {
         setProgress(null);
         setIsLoading(false);
@@ -107,6 +116,7 @@ function Plugin() {
     // Preact attaches this listener after the first render, so the variables main sends at
     // startup can arrive before anyone is listening. Ask again now that we are.
     postToMain({ type: "refresh-variables" });
+    postToMain({ type: "get-last-merge" });
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
@@ -159,19 +169,9 @@ function Plugin() {
 
   async function merge() {
     if (!previewCounts || !keepVar) return;
-    // B-17: the number the merge will actually rewrite.
-    const totalRefs = rewriteCount(previewCounts);
-    const needsConfirmation = totalRefs > 10 || mergeVars.length > 1;
-    if (needsConfirmation) {
-      const confirmed = await showConfirmation({
-        title: "Confirm Merge",
-        message: `This will replace ${plural(totalRefs, "reference")} across ${plural(mergeVars.length, "variable")}. Source variables are deleted only after verification.${publishedWarning(mergeVars, previewCounts)} Continue?`,
-        confirmText: "Merge",
-        cancelText: "Cancel",
-        destructive: true,
-      });
-      if (!confirmed) return;
-    }
+    // B-03: every merge deletes its sources, so every merge is confirmed.
+    const confirmed = await showConfirmation({ ...mergeConfirmation(keepVar, mergeVars, previewCounts), confirmText: "Merge", cancelText: "Cancel", destructive: true });
+    if (!confirmed) return;
     setIsLoading(true);
     setInlineError(null);
     setNotice(null);
@@ -382,13 +382,6 @@ function PreviewTable({ vars, report }: { vars: PluginVariable[]; report: Previe
 }
 
 const names = (vars: PluginVariable[], ids: string[]) => vars.filter((v) => ids.includes(v.id)).map((v) => v.name).join(", ");
-
-/** B-08: a sentence for the confirmation when any source is published, else empty. */
-function publishedWarning(vars: PluginVariable[], report: PreviewReport): string {
-  const { published } = publishedSources(report);
-  if (!published.length) return "";
-  return ` ${names(vars, published)} ${published.length === 1 ? "is" : "are"} published from this file’s library; files that use ${published.length === 1 ? "it" : "them"} will lose ${published.length === 1 ? "it" : "them"} once you publish the update.`;
-}
 
 /** B-08: deleting a published variable breaks other files once the library update is published. */
 function PublishedNotice({ vars, report }: { vars: PluginVariable[]; report: PreviewReport }) {
