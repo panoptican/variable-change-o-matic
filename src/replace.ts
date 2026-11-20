@@ -82,6 +82,7 @@ export interface MergeHooks {
   /**
    * Runs synchronously inside the merge's undo step once the outcome is known, so a record
    * of it is written even if the window closes and is undone together with the merge.
+   * Not called when the merge stops having written nothing.
    */
   onFinished?: (result: MergeResult) => void;
 }
@@ -216,10 +217,14 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
       report({ kind: 'failed', location: 'The final check', detail: errorMessage(error) });
     }
     if (result.issues.length) result.outcome = attempted > 0 || result.deletedCount > 0 ? 'incomplete' : 'stopped';
-    try {
-      hooks.onFinished?.(result);
-    } catch (error) {
-      console.warn(`Could not record the merge result: ${errorMessage(error)}`);
+    // Only a merge that wrote is recorded. A stop that wrote nothing must leave the file,
+    // and the previous record, as they were.
+    if (result.outcome !== 'stopped') {
+      try {
+        hooks.onFinished?.(result);
+      } catch (error) {
+        console.warn(`Could not record the merge result: ${errorMessage(error)}`);
+      }
     }
     return result;
   } finally {

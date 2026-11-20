@@ -112,3 +112,20 @@ test('the confirmation counts rewrites and names published sources', () => {
   assert.match(copy.message, /^27 references will move to primary, then blue-500, accent are deleted\./);
   assert.match(copy.message, /blue-500 is published from this library; files that use it lose it once you publish the update\.$/);
 });
+
+test('a stop found after the undo step began writes no record', async () => {
+  // Found in review: the binding changes while the version saves, so the re-read stops the
+  // merge before any write. The previous record must be left as it was.
+  const node = paintNode();
+  const f = fixture([node]);
+  saveRecord(createRecord({ id: 'k', name: 'k' }, [], { outcome: 'complete', replacedCount: 0, replacedPerVariable: {}, deletedCount: 0, deletedIds: [], issues: [] }));
+  const before = f.api.root.getPluginData('lastMerge');
+  let recorded = 0;
+  const result = await executeMerge('keep', ['source'], undefined, undefined, {
+    beforeWrite: async () => { node.fills = [solid('other')]; f.variable('other'); },
+    onFinished: () => { recorded++; },
+  });
+  assert.equal(result.outcome, 'stopped');
+  assert.equal(recorded, 0);
+  assert.equal(f.api.root.getPluginData('lastMerge'), before);
+});
