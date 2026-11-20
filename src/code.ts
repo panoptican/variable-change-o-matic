@@ -27,11 +27,13 @@ let activeScan: CancelToken | null = null;
 // including one from another editor or from the merge itself, clears it.
 let lastInspection: NodeInspection | null = null;
 
-// B-06: changes arrive in bursts; tell the window once they settle, and not mid-operation.
+// B-06: changes arrive in bursts. Once they settle, and never mid-operation, tell the window
+// that references may have changed, with a fresh variable list so it can see an Undo bring
+// sources back. Changes that can't touch a reference send nothing, and a list goes out at
+// most every 1.5 seconds, since reading every variable isn't free in a large file.
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-let referencesChanged = false;
-function scheduleRefresh(affectsCounts: boolean) {
-  referencesChanged = referencesChanged || affectsCounts;
+let lastRefresh = 0;
+function scheduleRefresh() {
   if (refreshTimer) return;
   refreshTimer = setTimeout(function flush() {
     if (operationInProgress) {
@@ -39,10 +41,10 @@ function scheduleRefresh(affectsCounts: boolean) {
       return;
     }
     refreshTimer = null;
+    lastRefresh = Date.now();
     sendVariables();
-    if (referencesChanged) postToUI({ type: "references-changed" });
-    referencesChanged = false;
-  }, 400);
+    postToUI({ type: "references-changed" });
+  }, Math.max(400, lastRefresh + 1500 - Date.now()));
 }
 
 // create-figma-plugin calls this default export when the plugin runs.
@@ -51,11 +53,11 @@ export default function () {
   showUI({ width: 640, height: 480 });
   figma.on("documentchange", (event) => {
     lastInspection = null;
-    scheduleRefresh(event.documentChanges.some(affectsReferences));
+    if (event.documentChanges.some(affectsReferences)) scheduleRefresh();
   });
   figma.on("stylechange", () => {
     lastInspection = null;
-    scheduleRefresh(true);
+    scheduleRefresh();
   });
 
   figma.ui.onmessage = async (msg: MessageToMain) => {
