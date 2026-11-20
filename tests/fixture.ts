@@ -27,6 +27,7 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
   const variable = (id: string, valuesByMode: any = { mode: { r: 1, g: 0, b: 0 } }) => {
     const value = { id, name: id, resolvedType: 'COLOR', remote: false, valuesByMode, scopes: ['ALL_SCOPES'] as string[],
       publishStatus: 'UNPUBLISHED', async getPublishStatusAsync() { return this.publishStatus; },
+      resolveForConsumer() { return { value: Object.values(this.valuesByMode)[0], resolvedType: this.resolvedType }; },
       setValueForMode(mode: string, value: any) { this.valuesByMode = { ...this.valuesByMode, [mode]: value }; },
       remove() { removed.push(id); variables.delete(id); } };
     variables.set(id, value);
@@ -37,6 +38,13 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
   const api = {
     mixed: Symbol('mixed'), skipInvisibleInstanceChildren: true,
     commitUndo() {},
+    loadedFonts: [] as string[],
+    missingFonts: new Set<string>(),
+    async loadFontAsync(font: { family: string; style: string }) {
+      const key = `${font.family} ${font.style}`;
+      if (this.missingFonts.has(key)) throw new Error(`The font "${key}" could not be loaded`);
+      this.loadedFonts.push(key);
+    },
     root: { children: [{ children: nodes }] },
     variables: {
       getVariableById: (id: string) => variables.get(id) ?? null,
@@ -57,3 +65,43 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
 
 export const paintNode = () => ({ type: 'RECTANGLE', id: 'node', name: 'Swatch', fills: [solid('source')], boundVariables: { fills: [alias('source')] } });
 
+
+/**
+ * A text layer whose typography fields are bound per range, as Figma reports them: the
+ * summary lists each variable used, and the range getter answers for any span. `ranges`
+ * splits the text; each range binds the field to a variable ID or to nothing.
+ */
+export function textNode(id: string, field: string, ranges: { length: number; variable?: string }[], extra: Record<string, unknown> = {}) {
+  const api = () => (globalThis as any).figma;
+  const node: any = {
+    id, name: `Text ${id}`, type: 'TEXT', hasMissingFont: false, ranges,
+    fonts: [{ family: 'Inter', style: 'Regular' }],
+    get characters() { return 'x'.repeat(this.ranges.reduce((n: number, r: any) => n + r.length, 0)); },
+    get boundVariables() {
+      const used = [...new Set(this.ranges.filter((r: any) => r.variable).map((r: any) => r.variable))];
+      return used.length ? { [field]: used.map(v => alias(v as string)) } : {};
+    },
+    getRangeBoundVariable(start: number, end: number, f: string) {
+      if (f !== field) return null;
+      const seen = new Set<string | undefined>();
+      let at = 0;
+      for (const range of this.ranges) {
+        if (at < end && at + range.length > start) seen.add(range.variable);
+        at += range.length;
+      }
+      if (seen.size !== 1) return api().mixed;
+      const [only] = [...seen];
+      return only ? alias(only) : null;
+    },
+    setRangeBoundVariable(start: number, end: number, f: string, variable: any) {
+      if (f !== field) throw new Error('wrong field');
+      const loaded = api().loadedFonts as string[];
+      if (!this.fonts.every((font: any) => loaded.includes(`${font.family} ${font.style}`))) throw new Error('unloaded font');
+      if (start !== 0 || end !== this.characters.length) throw new Error('partial range rewrite');
+      this.ranges = [{ length: end, variable: variable.id }];
+    },
+    getRangeAllFontNames() { return this.fonts; },
+    ...extra,
+  };
+  return node;
+}

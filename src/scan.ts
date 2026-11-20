@@ -41,7 +41,7 @@ export function unreadableIssue(location: string, error: unknown, nodeId?: strin
 }
 
 export function unsupportedIssue(ref: VariableReference): Issue {
-  return { kind: 'unsupported', location: ref.location, nodeId: ref.nodeId, sourceId: ref.id };
+  return { kind: ref.blocked?.kind ?? 'unsupported', location: ref.location, detail: ref.blocked?.detail, nodeId: ref.nodeId, sourceId: ref.id };
 }
 
 /** The style a layer field takes its paints, effects, grids or type from, by field path. */

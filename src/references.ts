@@ -1,4 +1,5 @@
 import { isBoundVariableAlias } from './type-guards';
+import type { IssueKind } from './issues';
 
 /** One actual binding, not an entry in Figma's aggregate node binding arrays. */
 export interface VariableReference {
@@ -16,6 +17,13 @@ export interface VariableReference {
    * such as aliases, paint and grid styles, and layout grids.
    */
   scope?: VariableScope;
+  /**
+   * Async work that must finish before `replace` can run, such as loading a text layer's
+   * fonts. It reads but never changes the file, so it runs before the merge's undo step.
+   */
+  prepare?: (keep: Variable, loadFont: (font: FontName) => Promise<void>) => Promise<void>;
+  /** Why a reference without `replace` can't be rewritten, when there is more to say than "unsupported". */
+  blocked?: { kind: IssueKind; detail: string };
 }
 
 const NODE_FIELDS = new Set<VariableBindableNodeField>([
@@ -182,6 +190,54 @@ function grids(read: () => readonly LayoutGrid[], write: (value: LayoutGrid[]) =
   });
 }
 
+/**
+ * B-02: a text layer reports each typography field as a list of the variables bound across
+ * its ranges. When the whole text uses one variable for the field, it is rewritten over the
+ * full length with the range setter and verified the same way. Anything else (several
+ * variables, a partly bound range, empty text, a missing font) stays a safe stop.
+ */
+function textReferences(node: TextNode, field: VariableBindableTextField, binding: unknown[], location: string, refs: VariableReference[]): void {
+  const block = (detail: string, kind: IssueKind = 'unsupported') => {
+    const start = refs.length;
+    unsupported(binding, location, refs);
+    for (const ref of refs.slice(start)) {
+      ref.location = location;
+      ref.blocked = { kind, detail };
+    }
+  };
+  const [only] = binding;
+  if (binding.length !== 1 || !isBoundVariableAlias(only)) return block('Parts of the text use different variables. Only a binding that covers the whole layer can be rewritten.');
+  let length: number;
+  let whole: unknown;
+  try {
+    length = node.characters.length;
+    if (length === 0) return block('The text layer is empty, so its binding can’t be rewritten.');
+    if (node.hasMissingFont) return block('The layer uses a font that isn’t available here, so its text can’t be changed.', 'font');
+    whole = node.getRangeBoundVariable(0, length, field);
+  } catch {
+    return block('The layer’s text ranges couldn’t be read.');
+  }
+  if (!isBoundVariableAlias(whole) || whole.id !== only.id) return block('Only part of the text uses this variable. Only a binding that covers the whole layer can be rewritten.');
+  refs.push({ id: only.id, location, scope: TEXT_FIELD_SCOPES[field],
+    read: () => {
+      const current = node.characters.length;
+      return current ? node.getRangeBoundVariable(0, current, field) : undefined;
+    },
+    prepare: async (keep, loadFont) => {
+      const fonts = node.getRangeAllFontNames(0, node.characters.length);
+      await Promise.all(fonts.map(loadFont));
+      // A family or style binding switches the text to the font the keep variable names.
+      if (field === 'fontFamily' || field === 'fontStyle') {
+        const value = keep.resolveForConsumer(node).value;
+        if (typeof value === 'string') {
+          await Promise.all(fonts.map(font => loadFont(field === 'fontFamily' ? { family: value, style: font.style } : { family: font.family, style: value })));
+        }
+      }
+    },
+    replace: keep => node.setRangeBoundVariable(0, node.characters.length, field, keep),
+  });
+}
+
 /** Called for a layer whose bindings could not all be read, instead of aborting the walk. */
 export type UnreadableCallback = (location: string, error: unknown, nodeId: string) => void;
 
@@ -252,7 +308,9 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
   if ('layoutGrids' in node) inspectArray('layoutGrids', () => grids(() => node.layoutGrids, value => { node.layoutGrids = value; }, `${location}.layoutGrids`, refs));
   for (const [field, binding] of Object.entries(summary ?? {})) {
     if (handled.has(field)) continue;
-    if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
+    if (node.type === 'TEXT' && TEXT_FIELDS.has(field as VariableBindableTextField) && Array.isArray(binding)) {
+      textReferences(node, field as VariableBindableTextField, binding, `${location}.${field}`, refs);
+    } else if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
       refs.push({ id: binding.id, location: `${location}.${field}`, scope: NODE_FIELD_SCOPES[field as VariableBindableNodeField],
         read: () => object(node.boundVariables)?.[field],
         replace: keep => node.setBoundVariable(field as VariableBindableNodeField, keep),

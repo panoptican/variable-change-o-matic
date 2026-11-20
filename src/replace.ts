@@ -73,6 +73,12 @@ function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; d
   return { keep, deletionOrder: order.reverse() };
 }
 
+/** A safe stop: nothing has been written, so there is no undo step to make. */
+function stopped(result: MergeResult): MergeResult {
+  result.outcome = 'stopped';
+  return result;
+}
+
 const nestingDepth = (ref: VariableReference) => (ref.nodeId ? ref.nodeId.split(';').length : 0);
 
 /** A stable sort, so references at the same depth keep their walk order. */
@@ -115,11 +121,27 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
   }
   // B-07: the keep variable must be scoped for every use of every source.
   for (const issue of scopeIssues(checked.keep, targets)) report(issue);
-  if (result.issues.length) {
-    // A safe stop: nothing has been written, so there is no undo step to make.
-    result.outcome = 'stopped';
-    return result;
+  if (result.issues.length) return stopped(result);
+
+  // B-02: text layers need their fonts loaded before they can be rewritten. A font that
+  // won't load stops the merge here, before anything is written.
+  const fonts = new Map<string, Promise<void>>();
+  const loadFont = (font: FontName) => {
+    const key = `${font.family}\u0000${font.style}`;
+    if (!fonts.has(key)) fonts.set(key, figma.loadFontAsync(font));
+    return fonts.get(key)!;
+  };
+  for (const ref of targets) {
+    if (!ref.prepare) continue;
+    try {
+      await ref.prepare(checked.keep, loadFont);
+    } catch (error) {
+      report({ kind: 'font', location: ref.location, detail: errorMessage(error), nodeId: ref.nodeId, sourceId: ref.id });
+    }
   }
+  if (result.issues.length) return stopped(result);
+  // Loading fonts yields to Figma, so check the choices once more before writing.
+  const ready = targets.some(ref => ref.prepare) ? validateMerge(keepId, sourceIds) : checked;
 
   // Isolate this merge from earlier plugin writes. Inspection/safe stops do not
   // mutate the file, so begin the undo step only immediately before replacement.
@@ -135,7 +157,7 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
         if (isBoundVariableAlias(current) && current.id === keepId) continue;
         if (!isBoundVariableAlias(current) || current.id !== ref.id) throw new Error('The binding changed after the file was checked');
         attempted++;
-        ref.replace!(initial.keep);
+        ref.replace!(ready.keep);
         const updated = ref.read();
         if (!isBoundVariableAlias(updated) || updated.id !== keepId) throw new Error('The rewrite could not be verified');
         result.replacedCount++;

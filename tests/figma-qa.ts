@@ -134,6 +134,22 @@ async function run() {
   const blocked = await executeMerge(numericKeep.id, [blockedId]);
   check('Unsupported text range safely retains source', blocked.deletedCount === 0 && blocked.replacedCount === 0 && blocked.issues.length > 0 && figma.variables.getVariableById(blockedId) !== null, blocked);
 
+  // B-02: a binding that covers the whole text layer is rewritten with the range setter.
+  const wholeKeep = create('keep-font-size', 'FLOAT', 16);
+  const wholeSource = create('source-font-size', 'FLOAT', 14);
+  wholeKeep.scopes = ['FONT_SIZE'];
+  wholeSource.scopes = ['FONT_SIZE'];
+  const whole = figma.createText();
+  whole.name = 'Whole-layer font size - rewritten';
+  whole.characters = 'Whole layer';
+  whole.x = 200;
+  whole.y = 300;
+  createdNodeIds.push(whole.id);
+  whole.setRangeBoundVariable(0, whole.characters.length, 'fontSize', wholeSource);
+  const wholeResult = await executeMerge(wholeKeep.id, [wholeSource.id]);
+  const wholeAfter = whole.getRangeBoundVariable(0, whole.characters.length, 'fontSize');
+  check('Whole-layer text font size is rewritten (B-02)', wholeResult.outcome === 'complete' && wholeResult.replacedCount === 1 && wholeAfter !== figma.mixed && wholeAfter?.id === wholeKeep.id, wholeResult);
+
   const report = { fileName: figma.root.name, fileKey: figma.fileKey, passed: checks.every(check => check.passed), checks, colorDurationMs,
     before: { nodes: before.nodeBindings.get(sourceId), styles: before.styleBindings.get(sourceId), aliases: before.variableAliases.get(sourceId) },
     createdNodeIds, styleIds: [paintStyle.id, effectStyle.id, gridStyle.id], remainingStyleBindings: styleReferences().length };
