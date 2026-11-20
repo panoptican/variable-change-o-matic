@@ -1,5 +1,5 @@
-import { h } from "preact";
-import { Banner, Bold, Button, Columns, IconCheck16, IconWarning16, Muted, Stack, Text } from "@create-figma-plugin/ui";
+import { Fragment, h } from "preact";
+import { Banner, Bold, Button, Columns, IconCheck16, IconInfo16, IconWarning16, Muted, Stack, Text } from "@create-figma-plugin/ui";
 import type { MergeResult } from "../replace";
 import { DangerBox } from "./danger-box";
 import { IssueList } from "./issue-list";
@@ -26,21 +26,34 @@ const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n !=
  */
 export function ResultsView({
   summary,
+  undone = [],
   onBack,
   onReset,
   onSelectNode,
 }: {
   summary: MergeSummary;
+  /** B-06: names of deleted sources that are back in the file, as after an Undo. */
+  undone?: string[];
   /** Back to the form with the same choices, to retry after fixing the file. */
   onBack: () => void;
   onReset: () => void;
   onSelectNode: (nodeId: string) => void;
 }) {
   const { keep, sources, result, failure, recorded } = summary;
-  const earlier = recorded && (
-    <Text>
-      <Muted>{`From the last merge in this file, ${new Date(recorded.at).toLocaleString()}. The plugin closed before showing it.`}</Muted>
-    </Text>
+  const earlier = (
+    <Fragment>
+      {recorded && (
+        <Text>
+          <Muted>{`From the last merge in this file, ${new Date(recorded.at).toLocaleString()}. The plugin closed before showing it.`}</Muted>
+        </Text>
+      )}
+      {undone.length > 0 && (
+        <Banner icon={<IconInfo16 />}>
+          <Bold>{`${undone.join(", ")} ${undone.length === 1 ? "is" : "are"} back in the file.`}</Bold>
+          {" The merge was undone in Figma, so this result no longer matches the file."}
+        </Banner>
+      )}
+    </Fragment>
   );
   const kept = sources.length - result.deletedCount;
   const copyHeading = `Variable Change-o-Matic: merging ${sources.map((s) => s.name).join(", ")} into ${keep.name}`;

@@ -19,7 +19,9 @@ export type MessageToUI =
   | { type: "merge-refused"; message: string }
   /** The merge threw after it may have changed the file. Shown on the result screen. */
   | { type: "merge-failed"; message: string }
-  | { type: "progress-update"; operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
+  | { type: "progress-update"; operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail }
+  /** B-06: something that can change reference counts changed in the file since the last update. */
+  | { type: "references-changed" };
 
 export type MessageToMain =
   | { type: "ping" }

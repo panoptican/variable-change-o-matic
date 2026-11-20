@@ -7,6 +7,7 @@ import { executeMerge, MergeRefusedError } from "./replace";
 import { errorMessage } from "./issues";
 import { selectNode } from "./select";
 import { createRecord, markSeen, saveCheckpoint, saveRecord, unseenRecord } from "./last-merge";
+import { affectsReferences } from "./changes";
 import { showUI } from "@create-figma-plugin/utilities";
 
 function postToUI(msg: MessageToUI) {
@@ -26,12 +27,35 @@ let activeScan: CancelToken | null = null;
 // including one from another editor or from the merge itself, clears it.
 let lastInspection: NodeInspection | null = null;
 
+// B-06: changes arrive in bursts; tell the window once they settle, and not mid-operation.
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let referencesChanged = false;
+function scheduleRefresh(affectsCounts: boolean) {
+  referencesChanged = referencesChanged || affectsCounts;
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(function flush() {
+    if (operationInProgress) {
+      refreshTimer = setTimeout(flush, 500);
+      return;
+    }
+    refreshTimer = null;
+    sendVariables();
+    if (referencesChanged) postToUI({ type: "references-changed" });
+    referencesChanged = false;
+  }, 400);
+}
+
 // create-figma-plugin calls this default export when the plugin runs.
 export default function () {
   // showUI turns on themeColors by default, so --figma-color-* tokens follow light and dark mode.
   showUI({ width: 640, height: 480 });
-  figma.on("documentchange", () => {
+  figma.on("documentchange", (event) => {
     lastInspection = null;
+    scheduleRefresh(event.documentChanges.some(affectsReferences));
+  });
+  figma.on("stylechange", () => {
+    lastInspection = null;
+    scheduleRefresh(true);
   });
 
   figma.ui.onmessage = async (msg: MessageToMain) => {

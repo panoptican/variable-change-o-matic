@@ -36,7 +36,8 @@ import styles from "./ui/styles.css";
 type InlineError = { title: string; message: string };
 type Progress = { operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
 type PickerRequest = {
-  collections: PluginCollection[];
+  /** Variables not to offer. The list itself is read live, so a refresh reaches an open picker. */
+  exclude?: string[];
   mode: "single" | "multi";
   typeFilter?: VariableResolvedType;
   onSelect: (vars: PluginVariable[]) => void;
@@ -47,6 +48,9 @@ function postToMain(msg: MessageToMain) {
 }
 
 const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
+
+const droppedNotice = (names: string[]) =>
+  `${names.join(", ")} ${names.length === 1 ? "is" : "are"} no longer in this file, so ${names.length === 1 ? "it was" : "they were"} removed.`;
 
 function Plugin() {
   const [collections, setCollections] = useState<PluginCollection[]>([]);
@@ -63,6 +67,11 @@ function Plugin() {
   const [notice, setNotice] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [cancelRequested, setCancelRequested] = useState(false);
+  // B-06: the file changed in a way that can change the counts since they were checked.
+  const [previewStale, setPreviewStale] = useState(false);
+  // Variable lists received, and how many had arrived when the result screen opened.
+  const loads = useRef(0);
+  const summaryLoads = useRef(0);
   // The choices a running merge was started with, for its result screen.
   const merging = useRef<{ keep: PluginVariable; sources: PluginVariable[] } | null>(null);
   // Latest list, for handlers created before it arrived.
@@ -74,7 +83,10 @@ function Plugin() {
       const msg = event.data.pluginMessage as MessageToUI;
       if (!msg) return;
       if (msg.type === "variables-loaded") {
+        loads.current++;
         setCollections(msg.collections);
+      } else if (msg.type === "references-changed") {
+        setPreviewStale(true);
       } else if (msg.type === "progress-update") {
         setProgress({ operation: msg.operation, scanned: msg.scanned, total: msg.total, detail: msg.detail });
       } else if (msg.type === "scan-canceled") {
@@ -83,16 +95,19 @@ function Plugin() {
       } else if (msg.type === "scan-complete") {
         setProgress(null);
         setPreviewCounts(msg.report);
+        setPreviewStale(false);
         setIsLoading(false);
       } else if (msg.type === "merge-complete") {
         setProgress(null);
         setIsLoading(false);
+        summaryLoads.current = loads.current;
         if (merging.current) setSummary({ ...merging.current, result: msg.result });
         if (msg.recordId) postToMain({ type: "result-seen", id: msg.recordId });
       } else if (msg.type === "last-merge") {
         // B-09: a result an earlier session never showed. Only shown on an idle form.
         if (!merging.current) {
           const { keep, sources, result, at, issueCount, id } = msg.record;
+          summaryLoads.current = loads.current;
           setSummary({ keep, sources, result, recorded: { at, issueCount } });
           postToMain({ type: "result-seen", id });
         }
@@ -120,6 +135,35 @@ function Plugin() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // B-06: Figma sends no event for variable edits, so ask for a fresh list whenever the
+  // user comes back to the window, at most every 1.5 seconds.
+  useEffect(() => {
+    let last = 0;
+    const refresh = () => {
+      if (Date.now() - last < 1500) return;
+      last = Date.now();
+      postToMain({ type: "refresh-variables" });
+    };
+    window.addEventListener("focus", refresh);
+    document.documentElement.addEventListener("pointerenter", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.documentElement.removeEventListener("pointerenter", refresh);
+    };
+  }, []);
+
+  // B-06: a fresh list renames the chosen variables and drops any that are gone.
+  useEffect(() => {
+    if (summary || progress || (!keepVar && mergeVars.length === 0)) return;
+    const next = reconcileSelection({ keep: keepVar, sources: mergeVars }, collections);
+    setKeepVar(next.keep);
+    setMergeVars(next.sources);
+    if (next.dropped.length) {
+      setPreviewCounts(null);
+      setNotice(droppedNotice(next.dropped));
+    }
+  }, [collections]);
+
   function resetAndRefresh() {
     setKeepVar(null);
     setMergeVars([]);
@@ -139,7 +183,7 @@ function Plugin() {
     setPreviewCounts(null);
     setSummary(null);
     setInlineError(null);
-    setNotice(next.dropped.length ? `${next.dropped.join(", ")} ${next.dropped.length === 1 ? "is" : "are"} no longer in this file, so ${next.dropped.length === 1 ? "it was" : "they were"} removed.` : null);
+    setNotice(next.dropped.length ? droppedNotice(next.dropped) : null);
   }
 
   function selectNode(nodeId: string) {
@@ -181,14 +225,13 @@ function Plugin() {
   }
 
   function openKeepPicker() {
-    setPicker({ collections, mode: "single", onSelect: (v) => chooseKeep(v[0]) });
+    setPicker({ mode: "single", onSelect: (v) => chooseKeep(v[0]) });
   }
 
   function openMergePicker() {
     if (!keepVar) return;
-    const exclude = new Set([keepVar.id, ...mergeVars.map((v) => v.id)]);
     setPicker({
-      collections: collections.map((c) => ({ ...c, variables: c.variables.filter((v) => !exclude.has(v.id)) })),
+      exclude: [keepVar.id, ...mergeVars.map((v) => v.id)],
       mode: "multi",
       typeFilter: keepVar.resolvedType,
       onSelect: (vars) => updateMerge([...mergeVars, ...vars]),
@@ -197,6 +240,12 @@ function Plugin() {
 
   // B-05: anything that would stop the merge turns Merge off before the user confirms.
   const blockers = previewCounts ? blockingIssues(previewCounts) : [];
+  // B-06: sources a finished merge deleted that a later list has again, as after an Undo.
+  const present = new Set(collections.flatMap((c) => c.variables.map((v) => v.id)));
+  const undone =
+    summary && loads.current > summaryLoads.current
+      ? summary.sources.filter((s) => summary.result.deletedIds.includes(s.id) && present.has(s.id)).map((s) => s.name)
+      : [];
 
   let body: ComponentChildren;
   if (progress) {
@@ -215,7 +264,7 @@ function Plugin() {
       />
     );
   } else if (summary) {
-    body = <ResultsView summary={summary} onBack={backToMerge} onReset={resetAndRefresh} onSelectNode={selectNode} />;
+    body = <ResultsView summary={summary} undone={undone} onBack={backToMerge} onReset={resetAndRefresh} onSelectNode={selectNode} />;
   } else if (!collections.some((c) => c.variables.length > 0)) {
     body = (
       <div class={styles.centered}>
@@ -290,6 +339,12 @@ function Plugin() {
           )}
 
           {previewCounts && mergeVars.length > 0 && <PreviewTable vars={mergeVars} report={previewCounts} />}
+          {previewCounts && previewStale && (
+            <Banner icon={<IconInfo16 />}>
+              <Bold>The file changed after this check.</Bold>
+              {" Check references again for current counts before merging."}
+            </Banner>
+          )}
           {previewCounts && <PublishedNotice vars={mergeVars} report={previewCounts} />}
           {previewCounts && blockers.length > 0 && (
             <Stack space="small">
@@ -311,7 +366,7 @@ function Plugin() {
               <Button secondary fullWidth onClick={preview}>
                 Preview
               </Button>
-              <Button danger fullWidth disabled={!previewCounts || blockers.length > 0} onClick={merge}>
+              <Button danger fullWidth disabled={!previewCounts || previewStale || blockers.length > 0} onClick={merge}>
                 Merge
               </Button>
             </Columns>
@@ -330,7 +385,7 @@ function Plugin() {
       </Container>
       {picker && (
         <Picker
-          collections={picker.collections}
+          collections={collections.map((c) => ({ ...c, variables: c.variables.filter((v) => !picker.exclude?.includes(v.id)) }))}
           mode={picker.mode}
           typeFilter={picker.typeFilter}
           onSelect={(vars) => {
