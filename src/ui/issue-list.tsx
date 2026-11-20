@@ -17,10 +17,13 @@ const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n !=
  */
 export function IssueList({
   issues,
+  groups = groupIssues(issues),
   copyHeading,
   onSelectNode,
 }: {
   issues: Issue[];
+  /** How to group them on screen; by kind unless given. Copied text is always by kind. */
+  groups?: IssueGroup[];
   /** The first line of the copied text, saying what the list is about. */
   copyHeading: string;
   onSelectNode: (nodeId: string) => void;
@@ -40,8 +43,8 @@ export function IssueList({
           {copyState === "copied" ? "Copied" : copyState === "failed" ? "Couldn’t copy" : "Copy all"}
         </Button>
       </div>
-      {groupIssues(issues).map((group) => (
-        <IssueGroupView key={group.kind} group={group} onSelectNode={onSelectNode} />
+      {groups.map((group) => (
+        <IssueGroupView key={group.key} group={group} onSelectNode={onSelectNode} />
       ))}
     </div>
   );

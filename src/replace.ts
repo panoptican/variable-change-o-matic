@@ -1,5 +1,5 @@
 import { allNodes, type ProgressCallback } from './traverse';
-import { inspectNodes, unreadableIssue, type NodeInspection } from './scan';
+import { inspectNodes, unreadableIssue, unsupportedIssue, type NodeInspection } from './scan';
 import { aliasReferences, nodeReferences, styleReferences, variableDependencies, type VariableReference } from './references';
 import { isBoundVariableAlias } from './type-guards';
 import { errorMessage, issueText, type Issue } from './issues';
@@ -98,7 +98,7 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
 
   const targets = refs.filter(ref => sourceSet.has(ref.id));
   for (const ref of targets) {
-    if (!ref.replace) report({ kind: 'unsupported', location: ref.location, nodeId: ref.nodeId, sourceId: ref.id });
+    if (!ref.replace) report(unsupportedIssue(ref));
   }
   if (result.issues.length) {
     // A safe stop: nothing has been written, so there is no undo step to make.

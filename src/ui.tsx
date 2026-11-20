@@ -22,7 +22,9 @@ import {
 import type { MessageToMain, MessageToUI } from "./messages";
 import type { PluginCollection, PluginVariable, VariableResolvedType } from "./types";
 import type { ProgressDetail } from "./traverse";
-import type { Issue } from "./issues";
+import { groupIssuesBySource } from "./issues";
+import { blockingIssues, rewriteCount, type PreviewReport } from "./preview";
+import { IssueList } from "./ui/issue-list";
 import { Picker } from "./ui/picker";
 import { showConfirmation } from "./ui/confirmation-dialog";
 import { DangerBox } from "./ui/danger-box";
@@ -30,7 +32,6 @@ import { ResultsView, type MergeSummary } from "./ui/results";
 import { reconcileSelection } from "./ui/selection";
 import styles from "./ui/styles.css";
 
-type Counts = { nodeBindings: Record<string, number>; styleBindings: Record<string, number>; variableAliases: Record<string, number>; unreadable: Issue[] };
 type InlineError = { title: string; message: string };
 type Progress = { operation: "scan" | "replace"; scanned: number; total: number; detail?: ProgressDetail };
 type PickerRequest = {
@@ -44,15 +45,14 @@ function postToMain(msg: MessageToMain) {
   parent.postMessage({ pluginMessage: msg }, "*");
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n !== 1 ? "s" : ""}`;
-const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 
 function Plugin() {
   const [collections, setCollections] = useState<PluginCollection[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [keepVar, setKeepVar] = useState<PluginVariable | null>(null);
   const [mergeVars, setMergeVars] = useState<PluginVariable[]>([]);
-  const [previewCounts, setPreviewCounts] = useState<Counts | null>(null);
+  const [previewCounts, setPreviewCounts] = useState<PreviewReport | null>(null);
   const [summary, setSummary] = useState<MergeSummary | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   // Anything that stopped before the file changed (a failed check, a refused merge) is
@@ -81,7 +81,7 @@ function Plugin() {
         setIsLoading(false);
       } else if (msg.type === "scan-complete") {
         setProgress(null);
-        setPreviewCounts({ nodeBindings: msg.nodeBindings, styleBindings: msg.styleBindings, variableAliases: msg.variableAliases, unreadable: msg.unreadable });
+        setPreviewCounts(msg.report);
         setIsLoading(false);
       } else if (msg.type === "merge-complete") {
         setProgress(null);
@@ -154,12 +154,13 @@ function Plugin() {
     setCancelRequested(false);
     // Switch to the progress screen on the click, before main sends its first update.
     setProgress({ operation: "scan", scanned: 0, total: 0 });
-    postToMain({ type: "scan-references", variableIds: mergeVars.map((v) => v.id) });
+    postToMain({ type: "scan-references", sourceIds: mergeVars.map((v) => v.id) });
   }
 
   async function merge() {
     if (!previewCounts || !keepVar) return;
-    const totalRefs = sum(previewCounts.nodeBindings) + sum(previewCounts.styleBindings) + sum(previewCounts.variableAliases);
+    // B-17: the number the merge will actually rewrite.
+    const totalRefs = rewriteCount(previewCounts);
     const needsConfirmation = totalRefs > 10 || mergeVars.length > 1;
     if (needsConfirmation) {
       const confirmed = await showConfirmation({
@@ -193,6 +194,9 @@ function Plugin() {
       onSelect: (vars) => updateMerge([...mergeVars, ...vars]),
     });
   }
+
+  // B-05: anything that would stop the merge turns Merge off before the user confirms.
+  const blockers = previewCounts ? blockingIssues(previewCounts) : [];
 
   let body: ComponentChildren;
   if (progress) {
@@ -285,15 +289,28 @@ function Plugin() {
             </Section>
           )}
 
-          {previewCounts && mergeVars.length > 0 && <PreviewTable vars={mergeVars} counts={previewCounts} />}
-          {previewCounts && previewCounts.unreadable.length > 0 && <UnreadableList locations={previewCounts.unreadable} />}
+          {previewCounts && mergeVars.length > 0 && <PreviewTable vars={mergeVars} report={previewCounts} />}
+          {previewCounts && blockers.length > 0 && (
+            <Stack space="small">
+              <Banner icon={<IconWarning16 />} variant="warning">
+                <Bold>{`Merge is off: ${plural(blockers.length, "problem")} would stop it.`}</Bold>
+                {" Fix them in Figma and check again, or remove the sources they belong to."}
+              </Banner>
+              <IssueList
+                issues={blockers}
+                groups={groupIssuesBySource(blockers, mergeVars)}
+                copyHeading={`Variable Change-o-Matic: problems that stop merging ${mergeVars.map((v) => v.name).join(", ")} into ${keepVar?.name}`}
+                onSelectNode={selectNode}
+              />
+            </Stack>
+          )}
 
           {keepVar && mergeVars.length > 0 && (
             <Columns space="extraSmall">
               <Button secondary fullWidth onClick={preview}>
                 Preview
               </Button>
-              <Button danger fullWidth disabled={!previewCounts || previewCounts.unreadable.length > 0} onClick={merge}>
+              <Button danger fullWidth disabled={!previewCounts || blockers.length > 0} onClick={merge}>
                 Merge
               </Button>
             </Columns>
@@ -339,34 +356,23 @@ function Section({ label, children }: { label: string; children: ComponentChildr
   );
 }
 
-function PreviewTable({ vars, counts }: { vars: PluginVariable[]; counts: Counts }) {
-  let totalNodes = 0;
-  let totalStyles = 0;
-  let totalAliases = 0;
+function PreviewTable({ vars, report }: { vars: PluginVariable[]; report: PreviewReport }) {
+  const totals = { nodes: 0, styles: 0, aliases: 0 };
   const rows = vars.map((v) => {
-    const nodes = counts.nodeBindings[v.id] || 0;
-    const stylesCount = counts.styleBindings[v.id] || 0;
-    const aliases = counts.variableAliases[v.id] || 0;
-    totalNodes += nodes;
-    totalStyles += stylesCount;
-    totalAliases += aliases;
-    const total = nodes + stylesCount + aliases;
-    return (
-      <PreviewRow
-        key={v.id}
-        name={v.name}
-        count={`${total} ref${total !== 1 ? "s" : ""} (${nodes} nodes, ${stylesCount} styles, ${aliases} aliases)`}
-      />
-    );
+    const source = report.sources[v.id] ?? { nodes: 0, styles: 0, aliases: 0, blockers: [] };
+    totals.nodes += source.nodes;
+    totals.styles += source.styles;
+    totals.aliases += source.aliases;
+    const blocked = source.blockers.length ? ` · ${source.blockers.length.toLocaleString()} can’t be merged` : "";
+    return <PreviewRow key={v.id} name={v.name} count={breakdown(source) + blocked} warn={source.blockers.length > 0} />;
   });
-  const grand = totalNodes + totalStyles + totalAliases;
   return (
     <div class={styles.preview}>
       <Stack space="extraSmall">
         {rows}
         <div class={styles.previewTotal}>
           <Bold>
-            <PreviewRow name="Total" count={`${grand} refs (${totalNodes} nodes, ${totalStyles} styles, ${totalAliases} aliases)`} />
+            <PreviewRow name="Will be rewritten" count={breakdown(totals)} />
           </Bold>
         </div>
       </Stack>
@@ -374,38 +380,20 @@ function PreviewTable({ vars, counts }: { vars: PluginVariable[]; counts: Counts
   );
 }
 
-/**
- * Layers Figma refused to read. Any of them could use a source variable, so merging
- * is blocked until they are fixed; list enough to find them.
- */
-function UnreadableList({ locations: issues }: { locations: Issue[] }) {
-  const locations = issues.map((issue) => `${issue.location}: ${issue.detail ?? ""}`);
-  const shown = locations.slice(0, 5);
-  return (
-    <Banner icon={<IconWarning16 />} variant="warning">
-      <Bold>{`${plural(locations.length, "layer")} couldn’t be read.`}</Bold>
-      {" They may use these variables, so Merge is off until they’re fixed in Figma, usually by resolving errors in their component set."}
-      <ul class={styles.unreadable}>
-        {shown.map((l, i) => (
-          <li key={i} title={l}>
-            {l}
-          </li>
-        ))}
-        {locations.length > shown.length && <li>{`…and ${locations.length - shown.length} more`}</li>}
-      </ul>
-    </Banner>
-  );
+/** "21 references (18 layers, 2 styles, 1 alias)": what the merge will rewrite. */
+function breakdown({ nodes, styles: styleCount, aliases }: { nodes: number; styles: number; aliases: number }): string {
+  return `${plural(nodes + styleCount + aliases, "reference")} (${plural(nodes, "layer")}, ${plural(styleCount, "style")}, ${plural(aliases, "alias", "aliases")})`;
 }
 
 /** Name truncates; the count never wraps. */
-function PreviewRow({ name, count }: { name: string; count: string }) {
+function PreviewRow({ name, count, warn }: { name: string; count: string; warn?: boolean }) {
   return (
     <Text>
       <span class={styles.previewRow}>
         <span class={styles.previewName} title={name}>
           {name}
         </span>
-        <span class={styles.previewCount}>{count}</span>
+        <span class={warn ? `${styles.previewCount} ${styles.previewCountWarn}` : styles.previewCount}>{count}</span>
       </span>
     </Text>
   );

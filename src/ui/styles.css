@@ -394,3 +394,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.previewCountWarn {
+  color: var(--figma-color-text-danger);
+}

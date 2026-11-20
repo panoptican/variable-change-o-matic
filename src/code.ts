@@ -1,6 +1,7 @@
 import type { MessageToMain, MessageToUI } from "./messages";
 import { loadVariables } from "./load-variables";
-import { scanFile, type NodeInspection } from "./scan";
+import type { NodeInspection } from "./scan";
+import { previewMerge } from "./preview";
 import { CanceledError, type CancelToken } from "./traverse";
 import { executeMerge, MergeRefusedError } from "./replace";
 import { errorMessage } from "./issues";
@@ -45,19 +46,11 @@ export default function () {
       const scan: CancelToken = { canceled: false };
       activeScan = scan;
       try {
-        const result = await scanFile((scanned, total, detail) => {
+        const { report, inspection } = await previewMerge(msg.sourceIds, (scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "scan", scanned, total, detail });
         }, scan);
-        lastInspection = result.inspection;
-        const filteredNodes: Record<string, number> = {};
-        const filteredAliases: Record<string, number> = {};
-        const filteredStyles: Record<string, number> = {};
-        for (const id of msg.variableIds) {
-          filteredNodes[id] = result.nodeBindings.get(id) || 0;
-          filteredAliases[id] = result.variableAliases.get(id) || 0;
-          filteredStyles[id] = result.styleBindings.get(id) || 0;
-        }
-        postToUI({ type: "scan-complete", nodeBindings: filteredNodes, styleBindings: filteredStyles, variableAliases: filteredAliases, unreadable: result.unreadable });
+        lastInspection = inspection;
+        postToUI({ type: "scan-complete", report });
       } catch (e) {
         if (e instanceof CanceledError) postToUI({ type: "scan-canceled" });
         else postToUI({ type: "scan-failed", message: errorMessage(e) });

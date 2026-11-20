@@ -102,3 +102,13 @@ Each kind of ending has one place in the window, decided by what happened to the
 - **Complete**: every reference moved and every source was deleted.
 
 Warnings are structured `Issue`s (kind, location, detail, layer ID, source ID). The result screen groups them by kind, shows five per group with "Show more" up to 100, copies all of them as text, and selects a warning's layer in Figma when clicked. A failed rewrite is no longer reported a second time by the final audit. "Back to merge" returns to the form with the same choices, dropping any variable that has gone. Per-source replaced counts and deleted/kept status are shown.
+
+## Preview counts and blockers (2026-11-20, B-17 and B-05)
+
+Preview now runs the merge's own reference enumeration (`previewMerge` in `src/preview.ts`) and counts only what the merge will write:
+
+- A layer field attached to a style (`fillStyleId`, `strokeStyleId`, `effectStyleId`, `gridStyleId`, `textStyleId` set to a style) is counted once, through the style.
+- An instance binding that equals its owner's binding at the same field moves with the owner and is not counted. The owner is the instance's main component, or, for an instance sublayer, the component layer its ID names (`I<instance>;<layer>`, one more segment per nesting level). An override bound to the source is still counted. These marks only affect counts; the merge still re-reads and verifies every reference.
+- Aliases held by other sources in the same merge are deleted, not rewritten, and are not counted.
+
+References the merge can't rewrite safely are listed under their source variable with a link to each layer, together with unreadable layers, and Merge stays off while any are present. Known gap: an instance override that happens to equal its main component's binding counts as inherited, so the count can be one low; nothing is skipped by the merge because of it.

@@ -42,7 +42,8 @@ export function errorMessage(error: unknown): string {
 }
 
 export interface IssueGroup {
-  kind: IssueKind;
+  /** The kind, or the source variable's ID when grouped by source. */
+  key: string;
   title: string;
   help: string;
   issues: Issue[];
@@ -93,7 +94,24 @@ export function groupIssues(issues: Issue[]): IssueGroup[] {
     list.push(issue);
     byKind.set(issue.kind, list);
   }
-  return ORDER.filter((kind) => byKind.has(kind)).map((kind) => ({ kind, ...GROUPS[kind], issues: byKind.get(kind)! }));
+  return ORDER.filter((kind) => byKind.has(kind)).map((kind) => ({ key: kind, ...GROUPS[kind], issues: byKind.get(kind)! }));
+}
+
+/**
+ * One group per source variable, in the order given, so the preview can say which sources
+ * block the merge. Issues that belong to no source (unreadable layers) keep their kind groups.
+ */
+export function groupIssuesBySource(issues: Issue[], sources: { id: string; name: string }[]): IssueGroup[] {
+  const groups: IssueGroup[] = [];
+  for (const source of sources) {
+    const own = issues.filter((issue) => issue.sourceId === source.id);
+    if (!own.length) continue;
+    const help = groupIssues(own).map((group) => `${group.title} (${group.issues.length.toLocaleString()})`).join(' · ');
+    groups.push({ key: source.id, title: source.name, help, issues: own });
+  }
+  const known = new Set(sources.map((source) => source.id));
+  groups.push(...groupIssues(issues.filter((issue) => !issue.sourceId || !known.has(issue.sourceId))));
+  return groups;
 }
 
 /** Plain text of every issue, uncapped, for copying out of the window. */
