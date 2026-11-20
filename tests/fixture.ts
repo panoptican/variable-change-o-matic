@@ -40,6 +40,9 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
     commitUndo() {},
     loadedFonts: [] as string[],
     missingFonts: new Set<string>(),
+    availableFonts: [{ family: 'Inter', style: 'Regular' }, { family: 'Inter', style: 'Bold' }, { family: 'Roboto', style: 'Regular' }],
+    fontLists: 0,
+    async listAvailableFontsAsync() { this.fontLists++; return this.availableFonts.map(fontName => ({ fontName })); },
     async loadFontAsync(font: { family: string; style: string }) {
       const key = `${font.family} ${font.style}`;
       if (this.missingFonts.has(key)) throw new Error(`The font "${key}" could not be loaded`);

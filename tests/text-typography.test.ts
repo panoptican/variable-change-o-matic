@@ -27,7 +27,7 @@ test('every typography field is handled the same way', async () => {
     const text = textNode('t', field, [{ length: 4, variable: 'source' }]);
     const f = fixture([text]);
     f.keep.resolvedType = f.source.resolvedType = field === 'fontFamily' || field === 'fontStyle' ? 'STRING' : 'FLOAT';
-    f.keep.valuesByMode = { mode: field === 'fontFamily' ? 'Inter' : field === 'fontStyle' ? 'Regular' : 4 };
+    f.keep.valuesByMode = f.source.valuesByMode = { mode: field === 'fontFamily' ? 'Inter' : field === 'fontStyle' ? 'Regular' : 4 };
     const result = await executeMerge('keep', ['source']);
     assert.equal(result.outcome, 'complete', field);
   }
@@ -126,4 +126,82 @@ test('a font size scope is required of the keep variable', async () => {
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.outcome, 'stopped');
   assert.match(result.issues[0].detail ?? '', /Font size/);
+});
+
+// Found in review: weight changes, text styles and text content also need fonts loaded.
+
+test('a weight binding that changes weight loads every style of the text’s family first', async () => {
+  const text = textNode('t', 'fontWeight', [{ length: 3, variable: 'source' }]);
+  const f = fixture([text]);
+  numbers(f);
+  f.source.valuesByMode = { mode: 400 };
+  f.keep.valuesByMode = { mode: 700 };
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.outcome, 'complete');
+  assert.ok(f.api.loadedFonts.includes('Inter Bold'));
+  assert.ok(!f.api.loadedFonts.includes('Roboto Regular'));
+});
+
+test('a weight binding with the same weight loads only the text’s own fonts', async () => {
+  const text = textNode('t', 'fontWeight', [{ length: 3, variable: 'source' }]);
+  const f = fixture([text]);
+  numbers(f);
+  f.source.valuesByMode = f.keep.valuesByMode = { mode: 400 };
+  await executeMerge('keep', ['source']);
+  assert.equal(f.api.fontLists, 0);
+});
+
+test('a weight change whose fonts won’t load stops before anything is written', async () => {
+  const text = textNode('t', 'fontWeight', [{ length: 3, variable: 'source' }]);
+  const other = textNode('u', 'fontSize', [{ length: 3, variable: 'second' }]);
+  const f = fixture([other, text]);
+  numbers(f);
+  f.variable('second').resolvedType = 'FLOAT';
+  f.source.valuesByMode = { mode: 400 };
+  f.keep.valuesByMode = { mode: 700 };
+  f.api.missingFonts.add('Inter Bold');
+  const result = await executeMerge('keep', ['second', 'source']);
+  assert.equal(result.outcome, 'stopped');
+  assert.equal(result.issues[0].kind, 'font');
+  assert.deepEqual(other.ranges, [{ length: 3, variable: 'second' }]);
+});
+
+test('a text style binding loads the style’s font before it is rewritten', async () => {
+  const loadedBeforeWrite: boolean[] = [];
+  const style: any = { id: 'ts', type: 'TEXT', name: 'Body', fontName: { family: 'Roboto', style: 'Regular' },
+    boundVariables: { fontSize: alias('source') },
+    setBoundVariable(field: string, variable: any) {
+      loadedBeforeWrite.push(((globalThis as any).figma.loadedFonts as string[]).includes('Roboto Regular'));
+      this.boundVariables = { ...this.boundVariables, [field]: alias(variable.id) };
+    } };
+  const f = fixture([], [style]);
+  numbers(f);
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.outcome, 'complete');
+  assert.deepEqual(loadedBeforeWrite, [true]);
+});
+
+test('a text content binding loads the layer’s fonts before it is rewritten', async () => {
+  const node: any = textNode('t', 'fontSize', [{ length: 5 }]);
+  Object.defineProperty(node, 'boundVariables', { get: () => ({ characters: node.content }) });
+  node.content = alias('source');
+  node.setBoundVariable = (field: string, variable: any) => {
+    if (!(globalThis as any).figma.loadedFonts.includes('Inter Regular')) throw new Error('unloaded font');
+    node.content = alias(variable.id);
+  };
+  const f = fixture([node]);
+  f.keep.resolvedType = f.source.resolvedType = 'STRING';
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.outcome, 'complete');
+  assert.equal(node.content.id, 'keep');
+});
+
+test('text partly on a text style stops at the check', async () => {
+  const f = fixture();
+  const text = textNode('t', 'fontSize', [{ length: 4, variable: 'source' }], { textStyleId: (globalThis as any).figma.mixed });
+  f.api.root.children[0].children.push(text);
+  numbers(f);
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.outcome, 'stopped');
+  assert.match(result.issues[0].detail ?? '', /different text styles/);
 });

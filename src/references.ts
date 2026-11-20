@@ -190,6 +190,46 @@ function grids(read: () => readonly LayoutGrid[], write: (value: LayoutGrid[]) =
   });
 }
 
+/** Every font in a text layer, or its one font when it is empty. */
+function textFonts(node: TextNode): FontName[] {
+  const length = node.characters.length;
+  if (length) return node.getRangeAllFontNames(0, length);
+  return node.fontName === figma.mixed ? [] : [node.fontName];
+}
+
+/** A variable's value where it is used: through a layer's modes, or for a style, its first mode, following aliases. */
+function valueFor(variable: Variable, consumer?: SceneNode): unknown {
+  if (consumer) return variable.resolveForConsumer(consumer).value;
+  let current: Variable | null = variable;
+  for (let hop = 0; current && hop < 10; hop++) {
+    const value: unknown = Object.values(current.valuesByMode)[0];
+    if (!isBoundVariableAlias(value)) return value;
+    current = figma.variables.getVariableById(value.id);
+  }
+  return undefined;
+}
+
+/**
+ * B-02: Figma rewrites text only once every font it will use is loaded. That is the text's
+ * own fonts, and when a family, style or weight binding changes value, the font it switches
+ * to. Family and style name that font; a weight maps to a style name that can't be
+ * predicted, so every installed style of the text's families is loaded instead.
+ */
+async function loadFontsFor(fonts: FontName[], field: string, sourceId: string, keep: Variable, loadFont: (font: FontName) => Promise<void>, consumer?: SceneNode): Promise<void> {
+  await Promise.all(fonts.map(loadFont));
+  if (field !== 'fontFamily' && field !== 'fontStyle' && field !== 'fontWeight') return;
+  const next = valueFor(keep, consumer);
+  const source = figma.variables.getVariableById(sourceId);
+  if (source && valueFor(source, consumer) === next) return;
+  if (field === 'fontWeight') {
+    const families = new Set(fonts.map(font => font.family));
+    const available = await figma.listAvailableFontsAsync();
+    await Promise.all(available.filter(font => families.has(font.fontName.family)).map(font => loadFont(font.fontName)));
+  } else if (typeof next === 'string') {
+    await Promise.all(fonts.map(font => loadFont(field === 'fontFamily' ? { family: next, style: font.style } : { family: font.family, style: next })));
+  }
+}
+
 /**
  * B-02: a text layer reports each typography field as a list of the variables bound across
  * its ranges. When the whole text uses one variable for the field, it is rewritten over the
@@ -213,6 +253,8 @@ function textReferences(node: TextNode, field: VariableBindableTextField, bindin
     length = node.characters.length;
     if (length === 0) return block('The text layer is empty, so its binding can’t be rewritten.');
     if (node.hasMissingFont) return block('The layer uses a font that isn’t available here, so its text can’t be changed.', 'font');
+    // Part of the binding may come through a text style, which the merge rewrites on its own.
+    if (node.textStyleId === figma.mixed) return block('Parts of the text use different text styles, so its binding can’t be rewritten across the whole layer.');
     whole = node.getRangeBoundVariable(0, length, field);
   } catch {
     return block('The layer’s text ranges couldn’t be read.');
@@ -223,17 +265,7 @@ function textReferences(node: TextNode, field: VariableBindableTextField, bindin
       const current = node.characters.length;
       return current ? node.getRangeBoundVariable(0, current, field) : undefined;
     },
-    prepare: async (keep, loadFont) => {
-      const fonts = node.getRangeAllFontNames(0, node.characters.length);
-      await Promise.all(fonts.map(loadFont));
-      // A family or style binding switches the text to the font the keep variable names.
-      if (field === 'fontFamily' || field === 'fontStyle') {
-        const value = keep.resolveForConsumer(node).value;
-        if (typeof value === 'string') {
-          await Promise.all(fonts.map(font => loadFont(field === 'fontFamily' ? { family: value, style: font.style } : { family: font.family, style: value })));
-        }
-      }
-    },
+    prepare: (keep, loadFont) => loadFontsFor(textFonts(node), field, only.id, keep, loadFont, node),
     replace: keep => node.setRangeBoundVariable(0, node.characters.length, field, keep),
   });
 }
@@ -313,6 +345,8 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
     } else if (isBoundVariableAlias(binding) && NODE_FIELDS.has(field as VariableBindableNodeField) && 'setBoundVariable' in node) {
       refs.push({ id: binding.id, location: `${location}.${field}`, scope: NODE_FIELD_SCOPES[field as VariableBindableNodeField],
         read: () => object(node.boundVariables)?.[field],
+        // Changing a text layer's content needs its fonts loaded.
+        prepare: node.type === 'TEXT' && field === 'characters' ? (keep, loadFont) => loadFontsFor(textFonts(node), field, binding.id, keep, loadFont) : undefined,
         replace: keep => node.setBoundVariable(field as VariableBindableNodeField, keep),
       });
     } else unsupported(binding, `${location}.${field}`, refs);
@@ -352,6 +386,7 @@ export function styleReferences(): VariableReference[] {
       if (isBoundVariableAlias(binding) && TEXT_FIELDS.has(field as VariableBindableTextField)) {
         refs.push({ id: binding.id, location: `Text style "${style.name}".${field}`, scope: TEXT_FIELD_SCOPES[field as VariableBindableTextField],
           read: () => object(style.boundVariables)?.[field],
+          prepare: (keep, loadFont) => loadFontsFor([style.fontName], field, binding.id, keep, loadFont),
           replace: keep => style.setBoundVariable(field as VariableBindableTextField, keep),
         });
       } else unsupported(binding, `Text style "${style.name}".${field}`, refs);
