@@ -85,3 +85,19 @@ test('unreadable layers block the preview as file-wide problems', async () => {
   assert.deepEqual(report.unreadable.map(issue => [issue.kind, issue.nodeId]), [['unreadable', 'bad']]);
   assert.equal(blockingIssues(report).length, 1);
 });
+
+test('a component layer is rewritten before the instances that inherit it, wherever they are in the file', async () => {
+  // A Button component holds an Icon instance whose fill override uses the source. A Button
+  // instance on an earlier page inherits that override through its sublayer.
+  const iconInButton: any = { ...paintNode(), id: 'iconInButton', name: 'Icon in Button', type: 'INSTANCE' };
+  const button: any = { id: 'btn', name: 'Button instance', type: 'INSTANCE' };
+  let overrides = 0;
+  const inherited: any = { id: 'Ibtn;iconInButton', name: 'Icon', type: 'INSTANCE', parent: button,
+    get fills() { return iconInButton.fills; }, set fills(value) { overrides++; iconInButton.fills = value; } };
+  fixture([inherited, iconInButton]);
+  const { report } = await previewMerge(['source']);
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(report.sources.source.nodes, 1);
+  assert.equal(result.replacedCount, 1);
+  assert.equal(overrides, 0);
+});

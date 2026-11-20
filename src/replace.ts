@@ -72,6 +72,15 @@ function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; d
   return { keep, deletionOrder: order.reverse() };
 }
 
+const nestingDepth = (ref: VariableReference) => (ref.nodeId ? ref.nodeId.split(';').length : 0);
+
+/** A stable sort, so references at the same depth keep their walk order. */
+function byNestingDepth(refs: VariableReference[]): VariableReference[] {
+  return refs.map((ref, index) => ({ ref, index }))
+    .sort((a, b) => nestingDepth(a.ref) - nestingDepth(b.ref) || a.index - b.index)
+    .map(({ ref }) => ref);
+}
+
 export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback, reuse?: NodeInspection): Promise<MergeResult> {
   const sourceIds = [...new Set(mergeIds)];
   const sourceSet = new Set(sourceIds);
@@ -89,7 +98,10 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     // A layer Figma will not fully read may hold a source binding we cannot see.
     for (const issue of inspection.unreadable) report(issue);
     // Update owners first so inherited consumers are verified without creating overrides.
-    refs = [...styleReferences(), ...inspection.refs, ...inspection.instanceRefs, ...aliasReferences(sourceSet)];
+    // An instance layer inherits from a layer with fewer ID segments (`I<instance>;<layer>`
+    // inherits from `<layer>`), so instance references go shallowest first; walk order alone
+    // can reach an instance on one page before the component layer it inherits from.
+    refs = [...styleReferences(), ...inspection.refs, ...byNestingDepth(inspection.instanceRefs), ...aliasReferences(sourceSet)];
   } catch (error) {
     throw new MergeRefusedError(`Couldn’t check the whole file: ${errorMessage(error)}. Nothing changed.`);
   }
