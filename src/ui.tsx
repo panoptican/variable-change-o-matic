@@ -343,7 +343,9 @@ function Plugin() {
 
   return (
     <div class={styles.app}>
-      <div class={styles.scroll} aria-hidden={picker ? true : undefined}>
+      {/* While the picker covers the window, the form behind it takes no focus, clicks or
+          screen-reader attention: inert, not just aria-hidden, so Tab can't reach it. */}
+      <div class={styles.scroll} inert={picker ? true : undefined}>
         <Container space="medium">
           <VerticalSpace space="medium" />
           {body}
@@ -356,7 +358,7 @@ function Plugin() {
         </Container>
       </div>
       {footer && (
-        <div class={styles.footer} aria-hidden={picker ? true : undefined}>
+        <div class={styles.footer} inert={picker ? true : undefined}>
           {footer}
         </div>
       )}

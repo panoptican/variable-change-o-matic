@@ -40,10 +40,12 @@ export function Picker({ collections, mode, typeFilter, title, onSelect, onClose
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
+  // The opener is read while rendering, before the form behind turns inert and loses focus.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     search.current?.focus();
-    return () => opener?.focus?.();
+    // Back to the opener once the form is no longer inert, after this view is gone.
+    return () => void setTimeout(() => opener?.isConnected && opener.focus());
   }, []);
 
   useEffect(() => {
