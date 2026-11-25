@@ -87,3 +87,7 @@ The scan skips reading a layer's fills, strokes, effects and layout grids when `
 ## Ship call (2026-11-19)
 
 Jason decided to ship with the current safe stops as the 1.0 behavior. The remaining replacement coverage moves to later: range-specific typography and fills beyond the whole-layer case, component properties, composed colors, extension overrides, and prototype updates. Until that work lands, each of these stays a safe stop: the merge stops before rewriting and keeps every source variable. The whole-layer typography case is decided separately, as B-02 in `product-description/bug-triage.md`.
+
+## Hand-test fixture (2026-11-25)
+
+A disposable file now holds the variant and nested-instance matrix, one safe-stop case for each deferred replacement item, and a 10,000-layer timing page. Extension overrides could not be built: that needs an Enterprise plan. Cases, expected results and a results section are in `qa/merge-matrix-2026-11-25.md`. Nothing has been merged in it yet.
