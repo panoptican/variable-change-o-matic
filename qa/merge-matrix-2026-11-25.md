@@ -67,5 +67,5 @@ For reference, a plain `findAll` over all three pages took 34 ms at build time. 
 Hand pass by Jason, reported 2026-11-25. Results are as he reported them; the agent did not watch the runs.
 
 - Matrix color and space, and S1, S2, S3, S4, S6: "everything seems to work as expected." No case was called out as failing.
-- Perf (stopwatch): Preview 1.6 s, Merge 4.1 s, 5.7 s together. Each step is under 5 s, but the total misses spec 015's combined target of under 5 s. Responsiveness wasn't reported separately.
+- Perf (stopwatch): Preview 1.6 s, Merge 4.1 s, 5.7 s together. Each step is under 5 s, but the total misses spec 015's combined target of under 5 s. Jason accepted 5.7 s as meeting spec 015 for 1.0 on 2026-11-25. Responsiveness wasn't reported separately.
 - Observed: every Preview and Merge covers the whole file, whatever is selected. Jason decided on 2026-11-25 to keep the whole-file merge: a source can only be deleted after a whole-file audit.

@@ -257,7 +257,7 @@ function scanReferences(mergeIds: Set<string>): Map<string, number> {
 
 ## Acceptance Criteria
 
-- [ ] Scan + replace completes in <5 seconds for 10,000 nodes (simple rectangles with fill bindings)
+- [x] Scan + replace completes in <5 seconds for 10,000 nodes (simple rectangles with fill bindings). Accepted for 1.0 on 2026-11-25 at 5.7 s: 1.6 s preview + 4.1 s merge on a 10,203-layer file with 9,900 bound fills (`qa/merge-matrix-2026-11-25.md`).
 - [ ] Scan + replace completes in <30 seconds for 100,000 nodes
 - [ ] Plugin doesn't freeze Figma's UI during operation (yields to event loop)
 - [ ] Memory usage doesn't grow unbounded during large file processing
