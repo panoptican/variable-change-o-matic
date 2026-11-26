@@ -64,9 +64,8 @@ For reference, a plain `findAll` over all three pages took 34 ms at build time. 
 
 ## Results
 
-Fill in after the hand pass.
+Hand pass by Jason, reported 2026-11-25. Results are as he reported them; the agent did not watch the runs.
 
-- Matrix color: —
-- Matrix space: —
-- S1 · S2 · S3 text · S3 boolean · S4 · S6: —
-- Perf: scan (Preview → counts) … s · merge (confirm → result) … s · total … s · responsive?: —
+- Matrix color and space, and S1, S2, S3, S4, S6: "everything seems to work as expected." No case was called out as failing.
+- Perf: scan about 2 s; merge "well under 5 seconds." Neither was precisely timed, so whether scan plus merge stays under the 5 s total is likely but not measured. Responsiveness wasn't reported separately.
+- Observed: every Preview and Merge scans the whole file, whatever is selected. That is by design (see the scope note in `specs/merge-safety-verification.md`), but Jason expected selection scope like other plugins. Open product question.
