@@ -4,6 +4,8 @@ Built by an agent through Figma Console MCP in a new blank file, which is still 
 
 Every case has its own variable pair in the collection **QA merge pairs** (one mode, "Default"). Merge `…/source` into `…/keep`. Pairs don't overlap, so the cases can run in any order. Each case frame on the canvas repeats its expected result. Sources are red (`#E5484D`) and keeps are green (`#30A46C`).
 
+How to run one case: choose the keep variable, add the source under "Merge these into it", then click **Preview**. Merge stays disabled until a preview has run; it also stays disabled when the preview lists layers it couldn't read. Changing the selection clears the preview, so preview again after any change. With more than 10 references, Merge asks you to confirm first.
+
 ## Page 1 · Variant + nested matrix (specs 005, 016)
 
 Merge `matrix/color-source` → `matrix/color-keep`, then `matrix/space-source` (8) → `matrix/space-keep` (16).
@@ -46,9 +48,12 @@ Later, when replacement support lands, the same file becomes the test for it: ea
 
 The page has 100 frames × 99 rectangles plus the section (10,001 layers); the whole file has 10,203. Every rectangle's fill (9,900) is bound to `perf/source`.
 
-Merge `perf/source` → `perf/keep` with a stopwatch, from pressing Merge to the result screen:
+Time the scan and the merge separately with a stopwatch:
 
-- Spec target: scan plus replace under 5 s.
+1. Scan: start when you click Preview, stop when the counts appear.
+2. Merge: click Merge, start when you click Merge in the confirmation dialog, stop at the result screen.
+
+- Spec target: scan plus merge under 5 s together.
 - Figma stays responsive: try panning during the scan.
 - Progress shows during the scan.
 - B-04: replacement has no pause or progress, so watch for a freeze at 100%.
@@ -64,4 +69,4 @@ Fill in after the hand pass.
 - Matrix color: —
 - Matrix space: —
 - S1 · S2 · S3 text · S3 boolean · S4 · S6: —
-- Perf: scan … s, merge … s, responsive?: —
+- Perf: scan (Preview → counts) … s · merge (confirm → result) … s · total … s · responsive?: —
