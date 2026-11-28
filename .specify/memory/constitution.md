@@ -6,31 +6,6 @@
 
 ---
 
-## Ralph Wiggum
-
-**Source:** https://github.com/fstandhartinger/ralph-wiggum
-**Commit:** 22b6c3c4fad47d8e5a5824ac2093b8d58ab057ff
-**Installed:** 2026-01-31
-
----
-
-## Context Detection
-
-**Ralph Loop Mode** (started by ralph-loop.sh):
-- Focus on implementation — no unnecessary questions
-- Pick highest priority incomplete spec
-- Complete ALL acceptance criteria
-- Test thoroughly
-- Commit (don't push; Jason pushes or asks for it)
-- Output `<promise>DONE</promise>` ONLY when 100% complete
-
-**Interactive Mode** (normal conversation):
-- Be helpful and conversational
-- Guide decisions, create specs
-- Explain Ralph loop when ready
-
----
-
 ## Core Principles
 
 ### I. Simplicity First
@@ -56,38 +31,6 @@ Work within Figma's conventions and Plugin API patterns. Don't fight the platfor
 
 ## Work Items
 
-The agent discovers work dynamically from:
-1. **specs/ folder** — Primary source, incomplete `.md` files with ticket structure
-2. **IMPLEMENTATION_PLAN.md** — If it exists
+Work is described in `specs/` (incomplete `.md` files with ticket structure) and summarized in `IMPLEMENTATION_PLAN.md`.
 
 Each spec MUST have testable acceptance criteria.
-
-### Re-Verification Mode
-
-When all specs appear complete:
-1. Randomly pick a completed spec
-2. Strictly re-verify ALL acceptance criteria
-3. Fix any regressions found
-4. Only output `<promise>DONE</promise>` if quality confirmed
-
----
-
-## Running Ralph
-
-```bash
-# Claude Code
-./scripts/ralph-loop.sh
-
-# With iteration limit
-./scripts/ralph-loop.sh 20
-```
-
----
-
-## Completion Signal
-
-When a spec is 100% complete:
-1. All acceptance criteria verified
-2. Tests pass
-3. Changes committed (not pushed)
-4. Output: `<promise>DONE</promise>`

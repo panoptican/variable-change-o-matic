@@ -2,7 +2,7 @@
 
 Status: phases 1 and 2 done (2026-11-10). Phase 3 waited on decisions 2–4; Jason answered them on 2026-11-19 (see "Decisions for you").
 Phase 2 note: the confirmation dialog stays plain DOM, restyled to match the library, so its focus-safety tests keep running. Moving it to the library `Modal` needs a DOM test setup and belongs with phase 3's copy changes.
-Kept outside `specs/` so the Ralph loop does not pick it up as work.
+Kept outside `specs/` because it is a proposal, not a spec.
 
 ## The short version
 
