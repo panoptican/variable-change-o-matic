@@ -6,5 +6,5 @@ dist/
 build/
 *.css.d.ts
 
-# Ralph loop logs
+# Local logs
 logs/

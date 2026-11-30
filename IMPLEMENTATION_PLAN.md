@@ -9,4 +9,4 @@ Reconciled on 2026-10-16 from source and local verification. The previous genera
 - Spec 017: node, style, and variable-alias counts are separate. The historical alias-name tooltip criterion remains unimplemented.
 - Spec 020: batch messages/UI are already removed and spec 007 already archived. Old batch CSS and historical documentation remain; no new batch work is planned.
 
-No commit, push, publication, or Ralph network update is part of this local review handoff.
+No commit, push, or publication is part of this local review handoff.
