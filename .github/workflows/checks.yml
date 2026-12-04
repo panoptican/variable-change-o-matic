@@ -1,0 +1,30 @@
+# Tests and the type-checked build on every pull request and push to main.
+# The build runs first because it generates the *.css.d.ts files that a
+# standalone `npm run typecheck` needs. Nothing deploys from here.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
