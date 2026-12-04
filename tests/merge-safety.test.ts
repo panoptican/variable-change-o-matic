@@ -1,64 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeMerge } from '../src/replace';
+import { executeMerge, MergeRefusedError, type MergeResult } from '../src/replace';
 import { scanFile } from '../src/scan';
+import { issueText } from '../src/issues';
 
-const alias = (id: string) => ({ type: 'VARIABLE_ALIAS', id });
-const solid = (id?: string) => ({ type: 'SOLID', color: { r: 1, g: 0, b: 0 }, ...(id ? { boundVariables: { color: alias(id) } } : {}) });
+const text = (result: MergeResult) => result.issues.map(issueText).join('\n');
 
-function fixture(nodes: any[] = [], styles: any[] = []) {
-  for (const node of nodes) {
-    const descriptor = Object.getOwnPropertyDescriptor(node, 'boundVariables');
-    if (descriptor?.get) continue;
-    const original = node.boundVariables ?? {};
-    const arrayFields = ['fills', 'strokes', 'effects', 'layoutGrids'].filter(field => field in node);
-    if (!arrayFields.length) continue;
-    const ids = (value: any): any[] => {
-      if (value?.type === 'VARIABLE_ALIAS' && typeof value.id === 'string') return [value];
-      if (Array.isArray(value)) return value.flatMap(ids);
-      if (value && typeof value === 'object') return Object.values(value).flatMap(ids);
-      return [];
-    };
-    Object.defineProperty(node, 'boundVariables', { get: () => ({ ...original, ...Object.fromEntries(arrayFields.map(field => [field, ids(node[field])])) }) });
-  }
-  for (const style of styles) {
-    const field = style.type === 'PAINT' ? 'paints' : style.type === 'EFFECT' ? 'effects' : 'layoutGrids';
-    if (!style[field]?.some((item: any) => item.boundVariables)) continue;
-    Object.defineProperty(style, 'boundVariables', { get: () => ({ [field]: style[field].flatMap((item: any) => Object.values(item.boundVariables ?? {})) }) });
-  }
-  const removed: string[] = [];
-  const variables = new Map<string, any>();
-  const variable = (id: string, valuesByMode: any = { mode: { r: 1, g: 0, b: 0 } }) => {
-    const value = { id, name: id, resolvedType: 'COLOR', remote: false, valuesByMode,
-      setValueForMode(mode: string, value: any) { this.valuesByMode = { ...this.valuesByMode, [mode]: value }; },
-      remove() { removed.push(id); variables.delete(id); } };
-    variables.set(id, value);
-    return value;
-  };
-  const keep = variable('keep');
-  const source = variable('source');
-  const api = {
-    mixed: Symbol('mixed'), skipInvisibleInstanceChildren: true,
-    commitUndo() {},
-    root: { children: [{ children: nodes }] },
-    variables: {
-      getVariableById: (id: string) => variables.get(id) ?? null,
-      getLocalVariables: () => [...variables.values()],
-      getLocalVariableCollections: (): any[] => [],
-      setBoundVariableForPaint: (paint: any, field: string, value: any) => ({ ...paint, boundVariables: { ...paint.boundVariables, [field]: alias(value.id) } }),
-      setBoundVariableForEffect: (effect: any, field: string, value: any) => ({ ...effect, boundVariables: { ...effect.boundVariables, [field]: alias(value.id) } }),
-      setBoundVariableForLayoutGrid: (grid: any, field: string, value: any) => ({ ...grid, boundVariables: { ...grid.boundVariables, [field]: alias(value.id) } }),
-    },
-    getLocalTextStyles: () => styles.filter(s => s.type === 'TEXT'),
-    getLocalPaintStyles: () => styles.filter(s => s.type === 'PAINT'),
-    getLocalEffectStyles: () => styles.filter(s => s.type === 'EFFECT'),
-    getLocalGridStyles: () => styles.filter(s => s.type === 'GRID'),
-  };
-  (globalThis as any).figma = api;
-  return { api, variables, variable, keep, source, removed };
-}
-
-const paintNode = () => ({ type: 'RECTANGLE', id: 'node', name: 'Swatch', fills: [solid('source')], boundVariables: { fills: [alias('source')] } });
+import { alias, fixture, paintNode, solid } from './fixture';
 
 test('a rejected paint replacement retains all source variables', async () => {
   const f = fixture([paintNode()]);
@@ -67,7 +15,7 @@ test('a rejected paint replacement retains all source variables', async () => {
   assert.equal(result.replacedCount, 0);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /Swatch.*fills.*API refused/);
+  assert.match(text(result), /Swatch.*fills.*API refused/);
 });
 
 test('a rejected array assignment is reported and is not counted as replaced', async () => {
@@ -78,7 +26,7 @@ test('a rejected array assignment is reported and is not counted as replaced', a
   assert.equal(result.replacedCount, 0);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /read only/);
+  assert.match(text(result), /read only/);
 });
 
 test('an API that silently ignores a replacement cannot authorize deletion', async () => {
@@ -138,7 +86,7 @@ test('unsupported nested component bindings block deletion', async () => {
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /componentPropertyDefinitions/);
+  assert.match(text(result), /componentPropertyDefinitions/);
 });
 
 test('unsupported text range bindings are retained instead of replacing a whole text node', async () => {
@@ -154,7 +102,7 @@ test('prototype variable IDs and unknown binding shapes block unsafe deletion', 
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /reactions/);
+  assert.match(text(result), /reactions/);
 });
 
 test('keep cannot be included among sources', async () => {
@@ -190,12 +138,12 @@ test('keep dependencies that would become cyclic reject before changing nodes', 
   assert.deepEqual(f.removed, []);
 });
 
-test('keep disappearing during traversal prevents source deletion', async () => {
-  const f = fixture([paintNode()]);
-  const result = await executeMerge('keep', ['source'], () => { f.variables.delete('keep'); });
-  assert.equal(result.deletedCount, 0);
+test('keep disappearing during traversal is refused before any change', async () => {
+  const node = paintNode();
+  const f = fixture([node]);
+  await assert.rejects(executeMerge('keep', ['source'], () => { f.variables.delete('keep'); }), (error: unknown) => error instanceof MergeRefusedError && /no longer in this file/.test(error.message));
+  assert.deepEqual(node.fills, [solid('source')]);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /keep|no longer exists/i);
 });
 
 test('duplicates delete once and all variable alias modes are replaced', async () => {
@@ -215,7 +163,7 @@ test('reference inspection failure retains sources and restores traversal settin
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
   assert.equal(f.api.skipInvisibleInstanceChildren, true);
-  assert.match(result.warnings.join('\n'), /node removed/);
+  assert.match(text(result), /node removed/);
 });
 
 test('empty source selection and empty IDs reject before mutation', async () => {
@@ -262,7 +210,7 @@ test('a failed source removal preserves the source it still aliases', async () =
   const result = await executeMerge('keep', ['second', 'source']);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /cannot remove dependant/);
+  assert.match(text(result), /cannot remove dependant/);
 });
 
 test('source-to-source cycles are rejected before mutation', async () => {
@@ -273,13 +221,14 @@ test('source-to-source cycles are rejected before mutation', async () => {
   assert.deepEqual(f.removed, []);
 });
 
-test('a source removed during inspection stops before any replacement', async () => {
+test('a source removed during inspection is refused before any replacement', async () => {
   const node = paintNode();
   const f = fixture([node]);
-  const result = await executeMerge('keep', ['source'], () => { f.variables.delete('source'); });
-  assert.equal(result.replacedCount, 0);
-  assert.equal(result.deletedCount, 0);
+  let commits = 0;
+  f.api.commitUndo = () => { commits++; };
+  await assert.rejects(executeMerge('keep', ['source'], () => { f.variables.delete('source'); }), MergeRefusedError);
   assert.deepEqual(node.fills, [solid('source')]);
+  assert.equal(commits, 0);
 });
 
 test('a binding added after inspection is found by the final audit', async () => {
@@ -294,7 +243,7 @@ test('a binding added after inspection is found by the final audit', async () =>
   assert.equal(result.replacedCount, 1);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /Late binding/);
+  assert.match(text(result), /Late binding/);
 });
 
 test('unknown nested binding evidence prevents mutation even alongside supported fills', async () => {
@@ -331,7 +280,7 @@ test('unexplained style summary references are never treated as unused', async (
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /Unreadable style/);
+  assert.match(text(result), /Unreadable style/);
 });
 
 test('10,000-node synthetic traversal and merge reports progress and leaves no source bindings', async () => {
@@ -387,7 +336,7 @@ test('composed variable values with nested aliases retain the source', async () 
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
   assert.deepEqual(semantic.valuesByMode, { mode: { color: alias('source'), opacity: 60 } });
-  assert.match(result.warnings.join('\n'), /semantic.*color/);
+  assert.match(text(result), /semantic.*color/);
 });
 
 test('keep dependency analysis detects nested composed-color aliases', async () => {
@@ -405,7 +354,7 @@ test('extended collection override aliases retain sources instead of disappearin
   assert.equal(before.variableAliases.get('source'), 1);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /Extended.*variableOverrides/);
+  assert.match(text(result), /Extended.*variableOverrides/);
 });
 
 test('nested aliases inside source values stop before deletion ordering can miss a dependency', async () => {
@@ -506,7 +455,7 @@ test('an instance whose component set has errors is checked through its binding 
   // The binding is found, and component property bindings are not safely replaceable, so merge stops untouched.
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.deletedCount, 0);
-  assert.match(result.warnings.join('\n'), /componentProperties/);
+  assert.match(text(result), /componentProperties/);
 });
 
 test('a layer Figma refuses to read is listed by preview and blocks the merge', async () => {
@@ -516,13 +465,15 @@ test('a layer Figma refuses to read is listed by preview and blocks the merge', 
   const scan = await scanFile();
   assert.equal(scan.nodeBindings.get('source'), 1);
   assert.equal(scan.unreadable.length, 1);
-  assert.match(scan.unreadable[0], /Bad layer.*existing errors/);
+  assert.match(issueText(scan.unreadable[0]), /Bad layer.*existing errors/);
+  assert.equal(scan.unreadable[0].nodeId, 'bad');
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.replacedCount, 0);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
   assert.deepEqual(node.fills, [solid('source')]);
-  assert.match(result.warnings.join('\n'), /Bad layer.*could not be read/);
+  assert.equal(result.outcome, 'stopped');
+  assert.deepEqual(result.issues.map(issue => [issue.kind, issue.nodeId]), [['unreadable', 'bad']]);
 });
 
 test('merge reuses an unchanged preview walk instead of walking the file again', async () => {
@@ -546,7 +497,7 @@ test('a reused preview walk still cannot hide a binding added after it', async (
   const result = await executeMerge('keep', ['source'], undefined, preview.inspection);
   assert.equal(result.deletedCount, 0);
   assert.deepEqual(f.removed, []);
-  assert.match(result.warnings.join('\n'), /Added after preview/);
+  assert.match(text(result), /Added after preview/);
 });
 
 test('layers without bindings never have their name read', async () => {
@@ -580,4 +531,74 @@ test('a gradient listed in the summary is still read and replaced stop by stop',
   const result = await executeMerge('keep', ['source']);
   assert.equal(result.deletedCount, 1);
   assert.equal(node.fills[0].gradientStops[0].boundVariables.color.id, 'keep');
+});
+
+// B-21 / B-22: one outcome per kind of ending, with structured, linkable issues.
+
+test('a complete merge reports its outcome, per-source counts and deleted IDs', async () => {
+  const second = { ...paintNode(), id: 'second-node', fills: [solid('second')] };
+  const f = fixture([paintNode(), second]);
+  f.variable('second');
+  const result = await executeMerge('keep', ['source', 'second']);
+  assert.equal(result.outcome, 'complete');
+  assert.deepEqual(result.replacedPerVariable, { source: 1, second: 1 });
+  assert.deepEqual(result.deletedIds.sort(), ['second', 'source']);
+  assert.deepEqual(result.issues, []);
+});
+
+test('a safe stop is "stopped" and names the layer and source of each blocker', async () => {
+  fixture([{ id: 'component', name: 'Component', type: 'COMPONENT', boundVariables: {}, componentPropertyDefinitions: { 'label#1': { type: 'TEXT', defaultValue: 'Hello', boundVariables: { defaultValue: alias('source') } } } }]);
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.outcome, 'stopped');
+  assert.equal(result.issues.length, 1);
+  assert.deepEqual([result.issues[0].kind, result.issues[0].nodeId, result.issues[0].sourceId], ['unsupported', 'component', 'source']);
+});
+
+test('a partial merge is "incomplete", and a failed rewrite is not reported again by the audit', async () => {
+  const good = { ...paintNode(), id: 'good', name: 'Good' };
+  const bad = { ...paintNode(), id: 'bad', name: 'Bad', fills: [solid('second')] };
+  const f = fixture([bad, good]);
+  f.variable('second');
+  const normal = f.api.variables.setBoundVariableForPaint;
+  f.api.variables.setBoundVariableForPaint = (paint: any, field: string, value: any) => {
+    if (paint.boundVariables.color.id === 'second') throw new Error('second write failed');
+    return normal(paint, field, value);
+  };
+  const result = await executeMerge('keep', ['source', 'second']);
+  assert.equal(result.outcome, 'incomplete');
+  assert.deepEqual(result.issues.map(issue => [issue.kind, issue.nodeId, issue.detail]), [['rewrite', 'bad', 'second write failed']]);
+  assert.deepEqual(result.deletedIds, []);
+});
+
+test('the final audit names a leftover source by name, not ID, and links its layer', async () => {
+  const node = paintNode();
+  const f = fixture([node]);
+  const normal = f.api.variables.setBoundVariableForPaint;
+  f.api.variables.setBoundVariableForPaint = (paint: any, field: string, value: any) => {
+    f.api.root.children[0].children.push({ id: 'late', name: 'Late binding', type: 'RECTANGLE', boundVariables: { width: alias('source') } });
+    return normal(paint, field, value);
+  };
+  const result = await executeMerge('keep', ['source']);
+  assert.equal(result.outcome, 'incomplete');
+  const leftover = result.issues.find(issue => issue.kind === 'remaining')!;
+  assert.equal(leftover.nodeId, 'late');
+  assert.equal(leftover.detail, 'still uses "source"');
+  assert.doesNotMatch(text(result), /Error: /);
+});
+
+test('an inspection that throws outright is refused, with nothing changed and no undo step', async () => {
+  const node = paintNode();
+  const f = fixture([node]);
+  let commits = 0;
+  f.api.commitUndo = () => { commits++; };
+  f.api.getLocalPaintStyles = () => { throw new Error('styles unavailable'); };
+  await assert.rejects(executeMerge('keep', ['source']), (error: unknown) => error instanceof MergeRefusedError && /Couldn’t check the whole file: styles unavailable/.test(error.message));
+  assert.deepEqual(node.fills, [solid('source')]);
+  assert.equal(commits, 0);
+});
+
+test('validation failures are refusals, not result screens', async () => {
+  fixture();
+  await assert.rejects(executeMerge('keep', ['missing']), MergeRefusedError);
+  await assert.rejects(executeMerge('keep', ['keep']), MergeRefusedError);
 });

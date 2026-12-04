@@ -24,7 +24,7 @@ export class CanceledError extends Error {
 
 type Page = { name?: string; children: readonly SceneNode[]; findAll?: () => SceneNode[] };
 
-function withHiddenInstanceChildren<T>(run: () => T): T {
+export function withHiddenInstanceChildren<T>(run: () => T): T {
   const previous = figma.skipInvisibleInstanceChildren;
   figma.skipInvisibleInstanceChildren = false;
   try {
