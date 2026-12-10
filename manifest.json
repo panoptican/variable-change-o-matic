@@ -1,1 +1,1 @@
-{"api":"1.0.0","editorType":["figma"],"id":"variable-change-o-matic","name":"Variable Change-o-Matic","main":"build/main.js","ui":"build/ui.js","networkAccess":{"allowedDomains":["none"]}}
+{"api":"1.0.0","editorType":["figma"],"id":"1712887758037335248","name":"Variable Change-o-Matic","main":"build/main.js","ui":"build/ui.js","documentAccess":"dynamic-page","networkAccess":{"allowedDomains":["none"]}}

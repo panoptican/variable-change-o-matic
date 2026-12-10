@@ -2,6 +2,7 @@
   "name": "variable-change-o-matic",
   "version": "1.0.0",
   "description": "Figma plugin for bulk variable consolidation",
+  "license": "MIT",
   "scripts": {
     "build": "build-figma-plugin --typecheck --minify",
     "dev": "build-figma-plugin --typecheck --watch",
@@ -24,9 +25,10 @@
     "editorType": [
       "figma"
     ],
-    "id": "variable-change-o-matic",
+    "id": "1712887758037335248",
     "name": "Variable Change-o-Matic",
     "api": "1.0.0",
+    "documentAccess": "dynamic-page",
     "main": "src/code.ts",
     "ui": "src/ui.tsx",
     "networkAccess": {
