@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in the plugin did not work as expected.
+title: '[Bug]: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Issues are public, so please avoid sharing confidential design files or personal information.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, and what did the plugin do instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: figma-client
+    attributes:
+      label: Figma
+      options:
+        - Desktop app
+        - Browser
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: variable-type
+    attributes:
+      label: Variable type
+      options:
+        - Color
+        - Number
+        - String
+        - Boolean
+        - Multiple or not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Error or problem report
+      description: Paste any text copied from the plugin or shown in an error message. Leave blank if there was none.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Where the variable is used (layer, style, component instance, alias), screenshots, or a sample file link.
+    validations:
+      required: false

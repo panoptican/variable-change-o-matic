@@ -1,10 +1,21 @@
+.DS_Store
 node_modules/
 dist/
-
-# Generated native QA evidence and test logs
-/qa/runs/
 build/
 *.css.d.ts
-
-# Local logs
 logs/
+
+# Local planning, QA, and tool state
+/IMPLEMENTATION_PLAN.md
+/history/
+/product-description/
+/proposals/
+/qa/
+/specs/
+/.agents/
+/.claude/worktrees/
+/.claude/settings.local.json
+/.cursor/
+/.impeccable/
+/.specify/
+/skills-lock.json

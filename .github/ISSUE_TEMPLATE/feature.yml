@@ -1,0 +1,16 @@
+name: Feature request
+description: Describe something you want to do with the plugin.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Describe the variable cleanup task and where the current workflow gets in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a good result look like?
+      description: A small example of the variables or bindings involved would help.

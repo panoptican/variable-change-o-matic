@@ -1,8 +1,14 @@
 # Agent Instructions
 
-**Read:** `.specify/memory/constitution.md`
+## Principles
 
-That file is your source of truth for this project.
+- **Simplicity first:** build what is needed, minimal UI, focused functionality.
+- **Reliability over speed:** 100% correct variable replacements matter more than fast execution. Zero missed bindings is the bar.
+- **Figma-native:** work within Figma's conventions and Plugin API patterns.
+
+## Stack
+
+- Figma Plugin API (`api` 1.0.0), TypeScript, Preact with `@create-figma-plugin/ui`, built with `@create-figma-plugin/build` (`build/`).
 
 ## Ship
 
