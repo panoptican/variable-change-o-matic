@@ -75,8 +75,14 @@ function pageDescendants(page: Page): SceneNode[] {
 }
 
 export function* allNodes(): Generator<SceneNode> {
-  const pages = figma.root.children as readonly Page[];
-  for (const page of pages) yield* withHiddenInstanceChildren(() => pageDescendants(page));
+  const previous = figma.skipInvisibleInstanceChildren;
+  figma.skipInvisibleInstanceChildren = false;
+  try {
+    const pages = figma.root.children as readonly Page[];
+    for (const page of pages) yield* pageDescendants(page);
+  } finally {
+    figma.skipInvisibleInstanceChildren = previous;
+  }
 }
 
 const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -86,48 +92,53 @@ export async function walkAllNodes(
   onProgress?: ProgressCallback,
   cancel?: CancelToken,
 ): Promise<void> {
-  const pages = figma.root.children as readonly Page[];
-  const pageCount = pages.length;
-  const checkCancel = () => {
-    if (cancel?.canceled) throw new CanceledError();
-  };
+  // Keep hidden instance children accessible across both gathering and inspection; when
+  // skipInvisibleInstanceChildren is true in Figma, hidden instance sublayers report
+  // removed === true and throw on property reads.
+  return withHiddenInstanceChildrenAsync(async () => {
+    const pages = figma.root.children as readonly Page[];
+    const pageCount = pages.length;
+    const checkCancel = () => {
+      if (cancel?.canceled) throw new CanceledError();
+    };
 
-  // Collect page by page so the panel can name the page while Figma loads and gathers its layers.
-  const perPage: { name: string; nodes: SceneNode[] }[] = [];
-  let total = 0;
-  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-    const page = pages[pageIndex];
-    const name = page.name ?? `Page ${pageIndex + 1}`;
-    onProgress?.(0, total, { phase: 'collecting', pageName: name, pageIndex, pageCount });
-    await yieldToUI();
-    checkCancel();
-    if (typeof page.loadAsync === 'function') {
-      await page.loadAsync();
+    // Collect page by page so the panel can name the page while Figma loads and gathers its layers.
+    const perPage: { name: string; nodes: SceneNode[] }[] = [];
+    let total = 0;
+    for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+      const page = pages[pageIndex];
+      const name = page.name ?? `Page ${pageIndex + 1}`;
+      onProgress?.(0, total, { phase: 'collecting', pageName: name, pageIndex, pageCount });
+      await yieldToUI();
       checkCancel();
-    }
-    const nodes = withHiddenInstanceChildren(() => pageDescendants(page));
-    total += nodes.length;
-    perPage.push({ name, nodes });
-  }
-
-  let scanned = 0;
-  let lastYield = Date.now();
-  for (let pageIndex = 0; pageIndex < perPage.length; pageIndex++) {
-    const { name, nodes } = perPage[pageIndex];
-    const detail: ProgressDetail = { phase: 'inspecting', pageName: name, pageIndex, pageCount };
-    onProgress?.(scanned, total, detail);
-    for (const node of nodes) {
-      // Layers were collected before earlier yields; skip any deleted since then.
-      if (!node.removed) await visitor(node);
-      scanned++;
-      if (Date.now() - lastYield > 16) {
-        onProgress?.(scanned, total, detail);
-        await yieldToUI();
+      if (typeof page.loadAsync === 'function') {
+        await page.loadAsync();
         checkCancel();
-        lastYield = Date.now();
+      }
+      const nodes = pageDescendants(page);
+      total += nodes.length;
+      perPage.push({ name, nodes });
+    }
+
+    let scanned = 0;
+    let lastYield = Date.now();
+    for (let pageIndex = 0; pageIndex < perPage.length; pageIndex++) {
+      const { name, nodes } = perPage[pageIndex];
+      const detail: ProgressDetail = { phase: 'inspecting', pageName: name, pageIndex, pageCount };
+      onProgress?.(scanned, total, detail);
+      for (const node of nodes) {
+        // Layers were collected before earlier yields; skip any deleted since then.
+        if (!node.removed) await visitor(node);
+        scanned++;
+        if (Date.now() - lastYield > 16) {
+          onProgress?.(scanned, total, detail);
+          await yieldToUI();
+          checkCancel();
+          lastYield = Date.now();
+        }
       }
     }
-  }
-  const last = perPage[perPage.length - 1];
-  onProgress?.(scanned, total, last && { phase: 'inspecting', pageName: last.name, pageIndex: perPage.length - 1, pageCount });
+    const last = perPage[perPage.length - 1];
+    onProgress?.(scanned, total, last && { phase: 'inspecting', pageName: last.name, pageIndex: perPage.length - 1, pageCount });
+  });
 }
