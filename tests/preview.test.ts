@@ -27,7 +27,7 @@ test('a layer whose fills are detached from its style is counted', async () => {
 
 test('an instance that inherits its main component binding is counted once', async () => {
   const main: any = { ...paintNode(), type: 'COMPONENT', id: 'main', name: 'Main' };
-  const instance: any = { id: 'instance', name: 'Instance', type: 'INSTANCE', mainComponent: main,
+  const instance: any = { id: 'instance', name: 'Instance', type: 'INSTANCE', async getMainComponentAsync() { return main; },
     get fills() { return main.fills; }, set fills(value) { main.fills = value; } };
   // A sublayer of an instance: its ID names the component layer it comes from.
   const sublayer: any = { id: 'Iinstance;main', name: 'Sublayer', type: 'RECTANGLE', parent: instance,
@@ -41,7 +41,7 @@ test('an instance that inherits its main component binding is counted once', asy
 
 test('an instance override bound to the source is counted as its own rewrite', async () => {
   const main: any = { ...paintNode(), type: 'COMPONENT', id: 'main', name: 'Main', fills: [solid('keep')] };
-  const instance: any = { id: 'instance', name: 'Overridden', type: 'INSTANCE', mainComponent: main, fills: [solid('source')] };
+  const instance: any = { id: 'instance', name: 'Overridden', type: 'INSTANCE', async getMainComponentAsync() { return main; }, fills: [solid('source')] };
   fixture([main, instance]);
   const { report } = await previewMerge('keep', ['source']);
   assert.equal(report.sources.source.nodes, 1);

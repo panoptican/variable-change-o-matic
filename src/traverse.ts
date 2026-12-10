@@ -22,7 +22,7 @@ export class CanceledError extends Error {
   }
 }
 
-type Page = { name?: string; children: readonly SceneNode[]; findAll?: () => SceneNode[] };
+type Page = { name?: string; children: readonly SceneNode[]; findAll?: () => SceneNode[]; loadAsync?: () => Promise<void> };
 
 export function withHiddenInstanceChildren<T>(run: () => T): T {
   const previous = figma.skipInvisibleInstanceChildren;
@@ -31,6 +31,27 @@ export function withHiddenInstanceChildren<T>(run: () => T): T {
     return run();
   } finally {
     figma.skipInvisibleInstanceChildren = previous;
+  }
+}
+
+export async function withHiddenInstanceChildrenAsync<T>(run: () => Promise<T>): Promise<T> {
+  const previous = figma.skipInvisibleInstanceChildren;
+  figma.skipInvisibleInstanceChildren = false;
+  try {
+    return await run();
+  } finally {
+    figma.skipInvisibleInstanceChildren = previous;
+  }
+}
+
+export async function loadAllPages(): Promise<void> {
+  if (typeof figma.loadAllPagesAsync === 'function') {
+    await figma.loadAllPagesAsync();
+    return;
+  }
+  const pages = figma.root.children as readonly Page[];
+  for (const page of pages) {
+    if (typeof page.loadAsync === 'function') await page.loadAsync();
   }
 }
 
@@ -61,7 +82,7 @@ export function* allNodes(): Generator<SceneNode> {
 const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
 
 export async function walkAllNodes(
-  visitor: (node: SceneNode) => void,
+  visitor: (node: SceneNode) => void | Promise<void>,
   onProgress?: ProgressCallback,
   cancel?: CancelToken,
 ): Promise<void> {
@@ -71,7 +92,7 @@ export async function walkAllNodes(
     if (cancel?.canceled) throw new CanceledError();
   };
 
-  // Collect page by page so the panel can name the page while Figma gathers its layers.
+  // Collect page by page so the panel can name the page while Figma loads and gathers its layers.
   const perPage: { name: string; nodes: SceneNode[] }[] = [];
   let total = 0;
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
@@ -80,6 +101,10 @@ export async function walkAllNodes(
     onProgress?.(0, total, { phase: 'collecting', pageName: name, pageIndex, pageCount });
     await yieldToUI();
     checkCancel();
+    if (typeof page.loadAsync === 'function') {
+      await page.loadAsync();
+      checkCancel();
+    }
     const nodes = withHiddenInstanceChildren(() => pageDescendants(page));
     total += nodes.length;
     perPage.push({ name, nodes });
@@ -93,7 +118,7 @@ export async function walkAllNodes(
     onProgress?.(scanned, total, detail);
     for (const node of nodes) {
       // Layers were collected before earlier yields; skip any deleted since then.
-      if (!node.removed) visitor(node);
+      if (!node.removed) await visitor(node);
       scanned++;
       if (Date.now() - lastYield > 16) {
         onProgress?.(scanned, total, detail);

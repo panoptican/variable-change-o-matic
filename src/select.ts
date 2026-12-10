@@ -1,4 +1,4 @@
-import { withHiddenInstanceChildren } from './traverse';
+import { withHiddenInstanceChildrenAsync } from './traverse';
 
 /**
  * Select a layer named in a warning and bring it into view, switching pages if needed.
@@ -6,7 +6,7 @@ import { withHiddenInstanceChildren } from './traverse';
  */
 export async function selectNode(id: string): Promise<boolean> {
   // Hidden layers inside instances are only found with this flag off.
-  const node = withHiddenInstanceChildren(() => figma.getNodeById(id));
+  const node = await withHiddenInstanceChildrenAsync(() => figma.getNodeByIdAsync(id));
   if (!node || node.removed || node.type === 'DOCUMENT' || node.type === 'PAGE') {
     figma.notify('That layer is no longer in this file.');
     return false;

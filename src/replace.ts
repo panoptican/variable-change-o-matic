@@ -1,4 +1,4 @@
-import { allNodes, type ProgressCallback } from './traverse';
+import { allNodes, loadAllPages, type ProgressCallback } from './traverse';
 import { inspectNodes, unreadableIssue, unsupportedIssue, type NodeInspection } from './scan';
 import { aliasReferences, nodeReferences, styleReferences, variableDependencies, type VariableReference } from './references';
 import { isBoundVariableAlias } from './type-guards';
@@ -27,17 +27,21 @@ export interface MergeResult {
  */
 export class MergeRefusedError extends Error {}
 
-function getVariable(id: string): Variable {
-  const variable = figma.variables.getVariableById(id);
+async function getVariable(id: string): Promise<Variable> {
+  const variable = await figma.variables.getVariableByIdAsync(id);
   if (!variable) throw new MergeRefusedError(`A chosen variable is no longer in this file (${id}). It may have been deleted; choose again.`);
   return variable;
 }
 
-function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; deletionOrder: Variable[] } {
+async function validateMerge(keepId: string, sourceIds: string[]): Promise<{ keep: Variable; deletionOrder: Variable[] }> {
   if (!keepId || sourceIds.length === 0 || sourceIds.some(id => !id)) throw new MergeRefusedError('Select a keep variable and at least one valid source variable.');
   if (sourceIds.includes(keepId)) throw new MergeRefusedError('The keep variable cannot also be a merge source.');
-  const keep = getVariable(keepId);
-  const sources = new Map(sourceIds.map(id => [id, getVariable(id)]));
+  const [keep, sourceEntries, collections] = await Promise.all([
+    getVariable(keepId),
+    Promise.all(sourceIds.map(async id => [id, await getVariable(id)] as const)),
+    figma.variables.getLocalVariableCollectionsAsync(),
+  ]);
+  const sources = new Map<string, Variable>(sourceEntries);
   for (const source of sources.values()) {
     if (source.remote) throw new MergeRefusedError(`Library variable "${source.name}" cannot be deleted. Select local source variables.`);
     if (source.resolvedType !== keep.resolvedType) throw new MergeRefusedError(`Type mismatch: "${source.name}" is ${source.resolvedType}; "${keep.name}" is ${keep.resolvedType}.`);
@@ -51,25 +55,25 @@ function validateMerge(keepId: string, sourceIds: string[]): { keep: Variable; d
     if (sources.has(id)) throw new MergeRefusedError(`The keep variable depends on source "${sources.get(id)!.name}"; merging would create an alias cycle.`);
     if (visited.has(id)) continue;
     visited.add(id);
-    dependencies.push(...variableDependencies(getVariable(id)));
+    dependencies.push(...await variableDependencies(await getVariable(id), collections));
   }
 
   // Remove dependants first. If remove() fails, no surviving source depends on one already removed.
   const order: Variable[] = [];
   const complete = new Set<string>();
   const active = new Set<string>();
-  const visit = (source: Variable) => {
+  const visit = async (source: Variable) => {
     if (complete.has(source.id)) return;
     if (active.has(source.id)) throw new MergeRefusedError('Source variables contain an alias cycle. Resolve it before merging.');
     active.add(source.id);
-    for (const id of variableDependencies(source)) {
-      if (sources.has(id)) visit(sources.get(id)!);
+    for (const id of await variableDependencies(source, collections)) {
+      if (sources.has(id)) await visit(sources.get(id)!);
     }
     active.delete(source.id);
     complete.add(source.id);
     order.push(source);
   };
-  for (const source of sources.values()) visit(source);
+  for (const source of sources.values()) await visit(source);
   return { keep, deletionOrder: order.reverse() };
 }
 
@@ -105,7 +109,7 @@ function byNestingDepth(refs: VariableReference[]): VariableReference[] {
 export async function executeMerge(keepId: string, mergeIds: string[], onProgress?: ProgressCallback, reuse?: NodeInspection, hooks: MergeHooks = {}): Promise<MergeResult> {
   const sourceIds = [...new Set(mergeIds)];
   const sourceSet = new Set(sourceIds);
-  const initial = validateMerge(keepId, sourceIds);
+  const initial = await validateMerge(keepId, sourceIds);
   const sourceNames = new Map(initial.deletionOrder.map(source => [source.id, source.name]));
   const result: MergeResult = { outcome: 'complete', replacedCount: 0, replacedPerVariable: {}, deletedCount: 0, deletedIds: [], issues: [] };
   const report = (issue: Issue) => { result.issues.push(issue); console.warn(issueText(issue)); };
@@ -122,12 +126,13 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     // An instance layer inherits from a layer with fewer ID segments (`I<instance>;<layer>`
     // inherits from `<layer>`), so instance references go shallowest first; walk order alone
     // can reach an instance on one page before the component layer it inherits from.
-    refs = [...styleReferences(), ...inspection.refs, ...byNestingDepth(inspection.instanceRefs), ...aliasReferences(sourceSet)];
+    const [styles, aliases] = await Promise.all([styleReferences(), aliasReferences(sourceSet)]);
+    refs = [...styles, ...inspection.refs, ...byNestingDepth(inspection.instanceRefs), ...aliases];
   } catch (error) {
     throw new MergeRefusedError(`Couldn’t check the whole file: ${errorMessage(error)}. Nothing changed.`);
   }
   // A chosen variable deleted while the file was being checked is a refusal like any other.
-  const checked = validateMerge(keepId, sourceIds);
+  const checked = await validateMerge(keepId, sourceIds);
 
   const targets = refs.filter(ref => sourceSet.has(ref.id));
   for (const ref of targets) {
@@ -163,7 +168,7 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     }
   }
   // Loading fonts and saving a version yield to Figma, so check the choices once more.
-  const ready = hooks.beforeWrite || targets.some(ref => ref.prepare) ? validateMerge(keepId, sourceIds) : checked;
+  const ready = hooks.beforeWrite || targets.some(ref => ref.prepare) ? await validateMerge(keepId, sourceIds) : checked;
 
   // Isolate this merge from earlier plugin writes. Inspection/safe stops do not
   // mutate the file, so begin the undo step only immediately before replacement.
@@ -191,12 +196,17 @@ export async function executeMerge(keepId: string, mergeIds: string[], onProgres
     }
 
     try {
-      const validated = validateMerge(keepId, sourceIds);
-      // No await or progress callback between this full audit and deletion.
+      const [validated, , auditedStyles, auditedAliases] = await Promise.all([
+        validateMerge(keepId, sourceIds),
+        loadAllPages(),
+        styleReferences(),
+        aliasReferences(sourceSet),
+      ]);
+      // No await or progress callback between this node audit and deletion.
       const remaining: VariableReference[] = [];
       const unreadable = (location: string, error: unknown, nodeId: string) => report(unreadableIssue(location, error, nodeId));
       for (const node of allNodes()) remaining.push(...nodeReferences(node, unreadable).filter(ref => sourceSet.has(ref.id)));
-      remaining.push(...styleReferences().filter(ref => sourceSet.has(ref.id)), ...aliasReferences(sourceSet).filter(ref => sourceSet.has(ref.id)));
+      remaining.push(...auditedStyles.filter(ref => sourceSet.has(ref.id)), ...auditedAliases.filter(ref => sourceSet.has(ref.id)));
       for (const ref of remaining) {
         if (failed.has(ref.location)) continue;
         report({ kind: 'remaining', location: ref.location, detail: `still uses "${sourceNames.get(ref.id) ?? ref.id}"`, nodeId: ref.nodeId, sourceId: ref.id });

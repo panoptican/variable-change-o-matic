@@ -10,10 +10,11 @@ function showReport(report: unknown) {
 /** Run only in a new empty file named exactly as below. Never opens or clones a user document. */
 async function run() {
   if (figma.root.name !== 'Disposable - Variable Merge QA - 2026-10-16') throw new Error('Refusing to run: use the explicitly named disposable QA file.');
+  await figma.loadAllPagesAsync();
   const savedReport = figma.root.getPluginData('merge-safety-qa-report');
   if (savedReport) {
     const report = JSON.parse(savedReport);
-    const node = figma.getNodeById(report.createdNodeIds[0]);
+    const node = await figma.getNodeByIdAsync(report.createdNodeIds[0]);
     if (node && 'fills' in node && node.fills !== figma.mixed) {
       const paint = node.fills[0];
       const check = report.checks.find((item: { name: string }) => item.name === 'Sparse unbound fill is preserved');
@@ -24,7 +25,7 @@ async function run() {
     showReport(report);
     return;
   }
-  if (figma.root.children.some(page => page.children.length) || figma.variables.getLocalVariables().length || figma.getLocalPaintStyles().length) throw new Error('Refusing to run: fixture file must be empty. Create another empty disposable file.');
+  if (figma.root.children.some(page => page.children.length) || (await figma.variables.getLocalVariablesAsync()).length || (await figma.getLocalPaintStylesAsync()).length) throw new Error('Refusing to run: fixture file must be empty. Create another empty disposable file.');
   const createdNodeIds: string[] = [];
   const checks: { name: string; passed: boolean; detail?: unknown }[] = [];
   const check = (name: string, passed: boolean, detail?: unknown) => { checks.push({ name, passed, detail }); };
@@ -69,7 +70,7 @@ async function run() {
   effectStyle.name = 'Disposable shadow';
   effectStyle.effects = [figma.variables.setBoundVariableForEffect({ type: 'DROP_SHADOW', color: { r: 0, g: 0, b: 0, a: 1 }, offset: { x: 2, y: 2 }, radius: 4, spread: 0, visible: true, blendMode: 'NORMAL' }, 'color', source)];
   const styled = rect('Style consumer');
-  styled.fillStyleId = paintStyle.id;
+  await styled.setFillStyleIdAsync(paintStyle.id);
   const shadowed = rect('Effect payload');
   shadowed.effects = effectStyle.effects;
   const semantic = create('semantic', 'COLOR', figma.variables.createVariableAlias(source));
@@ -132,7 +133,7 @@ async function run() {
   createdNodeIds.push(text.id);
   text.setRangeBoundVariable(0, 5, 'fontSize', blockedSource);
   const blocked = await executeMerge(numericKeep.id, [blockedId]);
-  check('Unsupported text range safely retains source', blocked.deletedCount === 0 && blocked.replacedCount === 0 && blocked.issues.length > 0 && figma.variables.getVariableById(blockedId) !== null, blocked);
+  check('Unsupported text range safely retains source', blocked.deletedCount === 0 && blocked.replacedCount === 0 && blocked.issues.length > 0 && (await figma.variables.getVariableByIdAsync(blockedId)) !== null, blocked);
 
   // B-02: a binding that covers the whole text layer is rewritten with the range setter.
   const wholeKeep = create('keep-font-size', 'FLOAT', 16);
@@ -152,7 +153,7 @@ async function run() {
 
   const report = { fileName: figma.root.name, fileKey: figma.fileKey, passed: checks.every(check => check.passed), checks, colorDurationMs,
     before: { nodes: before.nodeBindings.get(sourceId), styles: before.styleBindings.get(sourceId), aliases: before.variableAliases.get(sourceId) },
-    createdNodeIds, styleIds: [paintStyle.id, effectStyle.id, gridStyle.id], remainingStyleBindings: styleReferences().length };
+    createdNodeIds, styleIds: [paintStyle.id, effectStyle.id, gridStyle.id], remainingStyleBindings: (await styleReferences()).length };
   figma.root.setPluginData('merge-safety-qa-report', JSON.stringify(report));
   figma.viewport.scrollAndZoomIntoView(figma.currentPage.children);
   showReport(report);
