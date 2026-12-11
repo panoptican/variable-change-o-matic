@@ -348,7 +348,7 @@ test('keep dependency analysis detects nested composed-color aliases', async () 
 
 test('extended collection override aliases retain sources instead of disappearing from the audit', async () => {
   const f = fixture();
-  f.api.variables.getLocalVariableCollections = () => [{ id: 'extended', name: 'Extended', variableOverrides: { semantic: { 'extension/base': alias('source') } } }];
+  f.api.variables.getLocalVariableCollectionsAsync = async () => [{ id: 'extended', name: 'Extended', variableOverrides: { semantic: { 'extension/base': alias('source') } } }];
   const before = await scanFile();
   const result = await executeMerge('keep', ['source']);
   assert.equal(before.variableAliases.get('source'), 1);
@@ -591,7 +591,7 @@ test('an inspection that throws outright is refused, with nothing changed and no
   const f = fixture([node]);
   let commits = 0;
   f.api.commitUndo = () => { commits++; };
-  f.api.getLocalPaintStyles = () => { throw new Error('styles unavailable'); };
+  f.api.getLocalPaintStylesAsync = async () => { throw new Error('styles unavailable'); };
   await assert.rejects(executeMerge('keep', ['source']), (error: unknown) => error instanceof MergeRefusedError && /Couldn’t check the whole file: styles unavailable/.test(error.message));
   assert.deepEqual(node.fills, [solid('source')]);
   assert.equal(commits, 0);

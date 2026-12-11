@@ -41,9 +41,11 @@ function computeResolvedValue(value: unknown): { resolvedValue: string | null; c
   return { resolvedValue: null, colorHex: null };
 }
 
-export function loadVariables(): PluginCollection[] {
-  const collections = figma.variables.getLocalVariableCollections();
-  const allVariables = figma.variables.getLocalVariables();
+export async function loadVariables(): Promise<PluginCollection[]> {
+  const [collections, allVariables] = await Promise.all([
+    figma.variables.getLocalVariableCollectionsAsync(),
+    figma.variables.getLocalVariablesAsync(),
+  ]);
 
   const collectionMap = new Map<string, PluginCollection>();
 

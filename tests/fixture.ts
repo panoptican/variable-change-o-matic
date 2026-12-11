@@ -48,26 +48,36 @@ export function fixture(nodes: any[] = [], styles: any[] = []) {
       if (this.missingFonts.has(key)) throw new Error(`The font "${key}" could not be loaded`);
       this.loadedFonts.push(key);
     },
-    root: { children: [{ children: nodes }], pluginData: {} as Record<string, string>,
+    root: { children: [{ children: nodes, async loadAsync() {} }], pluginData: {} as Record<string, string>,
       setPluginData(key: string, value: string) { this.pluginData[key] = value; },
       getPluginData(key: string) { return this.pluginData[key] ?? ''; } },
+    async loadAllPagesAsync() {},
+    async getNodeByIdAsync(id: string) {
+      const stack = [...this.root.children.flatMap((page: any) => page.children ?? [])];
+      while (stack.length) {
+        const node = stack.pop();
+        if (node?.id === id) return node;
+        if (node?.children) stack.push(...node.children);
+      }
+      return null;
+    },
     clientStorage: { values: {} as Record<string, unknown>,
       async getAsync(key: string) { return this.values[key]; },
       async setAsync(key: string, value: unknown) { this.values[key] = value; } },
     versions: [] as string[],
     async saveVersionHistoryAsync(title: string) { this.versions.push(title); return { id: String(this.versions.length) }; },
     variables: {
-      getVariableById: (id: string) => variables.get(id) ?? null,
-      getLocalVariables: () => [...variables.values()],
-      getLocalVariableCollections: (): any[] => [],
+      getVariableByIdAsync: async (id: string) => variables.get(id) ?? null,
+      getLocalVariablesAsync: async () => [...variables.values()],
+      getLocalVariableCollectionsAsync: async (): Promise<any[]> => [],
       setBoundVariableForPaint: (paint: any, field: string, value: any) => ({ ...paint, boundVariables: { ...paint.boundVariables, [field]: alias(value.id) } }),
       setBoundVariableForEffect: (effect: any, field: string, value: any) => ({ ...effect, boundVariables: { ...effect.boundVariables, [field]: alias(value.id) } }),
       setBoundVariableForLayoutGrid: (grid: any, field: string, value: any) => ({ ...grid, boundVariables: { ...grid.boundVariables, [field]: alias(value.id) } }),
     },
-    getLocalTextStyles: () => styles.filter(s => s.type === 'TEXT'),
-    getLocalPaintStyles: () => styles.filter(s => s.type === 'PAINT'),
-    getLocalEffectStyles: () => styles.filter(s => s.type === 'EFFECT'),
-    getLocalGridStyles: () => styles.filter(s => s.type === 'GRID'),
+    getLocalTextStylesAsync: async () => styles.filter(s => s.type === 'TEXT'),
+    getLocalPaintStylesAsync: async () => styles.filter(s => s.type === 'PAINT'),
+    getLocalEffectStylesAsync: async () => styles.filter(s => s.type === 'EFFECT'),
+    getLocalGridStylesAsync: async () => styles.filter(s => s.type === 'GRID'),
   };
   (globalThis as any).figma = api;
   return { api, variables, variable, keep, source, removed };

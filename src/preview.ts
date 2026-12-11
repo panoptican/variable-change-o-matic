@@ -36,7 +36,7 @@ export async function previewMerge(
   onProgress?: ProgressCallback,
   cancel?: CancelToken,
 ): Promise<{ report: PreviewReport; inspection: NodeInspection }> {
-  const keep = figma.variables.getVariableById(keepId);
+  const keep = await figma.variables.getVariableByIdAsync(keepId);
   if (!keep) throw new Error('The variable to keep is no longer in this file. Choose it again.');
   const sourceSet = new Set(sourceIds);
   const sources: Record<string, SourcePreview> = {};
@@ -52,15 +52,16 @@ export async function previewMerge(
     for (const issue of scopeIssues(keep, own)) sources[issue.sourceId!].blockers.push(issue);
   };
   tally([...inspection.refs, ...inspection.instanceRefs], 'nodes');
-  tally(styleReferences(), 'styles');
-  tally(aliasReferences(sourceSet), 'aliases');
+  const [styles, aliases] = await Promise.all([styleReferences(), aliasReferences(sourceSet)]);
+  tally(styles, 'styles');
+  tally(aliases, 'aliases');
   return { report: { sources, unreadable: inspection.unreadable }, inspection };
 }
 
 /** Published from this file, whether or not the latest changes are (B-08). */
 async function isPublished(id: string): Promise<boolean | null> {
   try {
-    const variable = figma.variables.getVariableById(id);
+    const variable = await figma.variables.getVariableByIdAsync(id);
     if (!variable) return null;
     return (await variable.getPublishStatusAsync()) !== 'UNPUBLISHED';
   } catch (error) {

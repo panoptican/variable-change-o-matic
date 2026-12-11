@@ -10,8 +10,9 @@ function install(pages: any[]) {
   (globalThis as any).figma = {
     mixed: Symbol('mixed'), skipInvisibleInstanceChildren: true,
     root: { children: pages },
-    variables: { getLocalVariables: () => [], getLocalVariableCollections: () => [] },
-    getLocalTextStyles: () => [], getLocalPaintStyles: () => [], getLocalEffectStyles: () => [], getLocalGridStyles: () => [],
+    loadAllPagesAsync: async () => {},
+    variables: { getLocalVariablesAsync: async () => [], getLocalVariableCollectionsAsync: async () => [] },
+    getLocalTextStylesAsync: async () => [], getLocalPaintStylesAsync: async () => [], getLocalEffectStylesAsync: async () => [], getLocalGridStylesAsync: async () => [],
   };
   return (globalThis as any).figma;
 }

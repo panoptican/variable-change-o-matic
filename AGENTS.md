@@ -10,6 +10,12 @@
 
 - Figma Plugin API (`api` 1.0.0), TypeScript, Preact with `@create-figma-plugin/ui`, built with `@create-figma-plugin/build` (`build/`).
 
+## Guardrails
+
+- **Manifest:** Edit `package.json["figma-plugin"]` and run `npm run build` rather than editing `manifest.json` directly.
+- **Dynamic-page APIs:** Keep `src/` and `tests/` free of synchronous Figma APIs banned under `"documentAccess": "dynamic-page"` (use `*Async`, `page.loadAsync()`, `loadAllPagesAsync()` before `documentchange`), and keep `tests/fixture.ts` async-only so tests catch regressions.
+- **Hidden instance children:** Keep `figma.skipInvisibleInstanceChildren = false` across the full gather, inspect, prepare, replace, and final audit lifecycle; restoring it early causes hidden instance sublayers to appear removed and throw on reads.
+
 ## Ship
 
 - **Deploys by:** not deployed; the plugin is not published to the Figma Community. Run it as a development plugin: `npm run build`, then in Figma desktop use Plugins → Development → Import plugin from manifest and pick `manifest.json`.

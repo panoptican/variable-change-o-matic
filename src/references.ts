@@ -96,9 +96,10 @@ export function referencesInValue(value: unknown, location: string): VariableRef
   return refs;
 }
 
-export function variableDependencies(variable: Variable): string[] {
+export async function variableDependencies(variable: Variable, collections?: readonly VariableCollection[]): Promise<string[]> {
   const refs = referencesInValue(variable.valuesByMode, `Variable "${variable.name}"`);
-  for (const collection of figma.variables.getLocalVariableCollections()) {
+  const allCollections = collections ?? await figma.variables.getLocalVariableCollectionsAsync();
+  for (const collection of allCollections) {
     if ('variableOverrides' in collection) {
       refs.push(...referencesInValue(object(collection.variableOverrides)?.[variable.id], `Collection "${collection.name}".variableOverrides.${variable.id}`));
     }
@@ -198,13 +199,13 @@ function textFonts(node: TextNode): FontName[] {
 }
 
 /** A variable's value where it is used: through a layer's modes, or for a style, its first mode, following aliases. */
-function valueFor(variable: Variable, consumer?: SceneNode): unknown {
+async function valueFor(variable: Variable, consumer?: SceneNode): Promise<unknown> {
   if (consumer) return variable.resolveForConsumer(consumer).value;
   let current: Variable | null = variable;
   for (let hop = 0; current && hop < 10; hop++) {
     const value: unknown = Object.values(current.valuesByMode)[0];
     if (!isBoundVariableAlias(value)) return value;
-    current = figma.variables.getVariableById(value.id);
+    current = await figma.variables.getVariableByIdAsync(value.id);
   }
   return undefined;
 }
@@ -218,9 +219,8 @@ function valueFor(variable: Variable, consumer?: SceneNode): unknown {
 async function loadFontsFor(fonts: FontName[], field: string, sourceId: string, keep: Variable, loadFont: (font: FontName) => Promise<void>, consumer?: SceneNode): Promise<void> {
   await Promise.all(fonts.map(loadFont));
   if (field !== 'fontFamily' && field !== 'fontStyle' && field !== 'fontWeight') return;
-  const next = valueFor(keep, consumer);
-  const source = figma.variables.getVariableById(sourceId);
-  if (source && valueFor(source, consumer) === next) return;
+  const [next, source] = await Promise.all([valueFor(keep, consumer), figma.variables.getVariableByIdAsync(sourceId)]);
+  if (source && (await valueFor(source, consumer)) === next) return;
   if (field === 'fontWeight') {
     const families = new Set(fonts.map(font => font.family));
     const available = await figma.listAvailableFontsAsync();
@@ -366,7 +366,7 @@ function inspectNodeBindings(node: SceneNode): VariableReference[] {
   return refs;
 }
 
-export function styleReferences(): VariableReference[] {
+export async function styleReferences(): Promise<VariableReference[]> {
   const refs: VariableReference[] = [];
   const inspectStyle = (style: PaintStyle | EffectStyle | GridStyle, field: string, inspect: () => void) => {
     const start = refs.length;
@@ -378,10 +378,16 @@ export function styleReferences(): VariableReference[] {
       refs.push(...extra.filter(ref => summaryField !== field || !known.has(ref.id)));
     }
   };
-  for (const style of figma.getLocalPaintStyles()) inspectStyle(style, 'paints', () => paints(() => style.paints, value => { style.paints = value; }, `Paint style "${style.name}".paints`, refs));
-  for (const style of figma.getLocalEffectStyles()) inspectStyle(style, 'effects', () => effects(() => style.effects, value => { style.effects = value; }, `Effect style "${style.name}".effects`, refs));
-  for (const style of figma.getLocalGridStyles()) inspectStyle(style, 'layoutGrids', () => grids(() => style.layoutGrids, value => { style.layoutGrids = value; }, `Grid style "${style.name}".layoutGrids`, refs));
-  for (const style of figma.getLocalTextStyles()) {
+  const [paintStyles, effectStyles, gridStyles, textStyles] = await Promise.all([
+    figma.getLocalPaintStylesAsync(),
+    figma.getLocalEffectStylesAsync(),
+    figma.getLocalGridStylesAsync(),
+    figma.getLocalTextStylesAsync(),
+  ]);
+  for (const style of paintStyles) inspectStyle(style, 'paints', () => paints(() => style.paints, value => { style.paints = value; }, `Paint style "${style.name}".paints`, refs));
+  for (const style of effectStyles) inspectStyle(style, 'effects', () => effects(() => style.effects, value => { style.effects = value; }, `Effect style "${style.name}".effects`, refs));
+  for (const style of gridStyles) inspectStyle(style, 'layoutGrids', () => grids(() => style.layoutGrids, value => { style.layoutGrids = value; }, `Grid style "${style.name}".layoutGrids`, refs));
+  for (const style of textStyles) {
     for (const [field, binding] of Object.entries(style.boundVariables ?? {})) {
       if (isBoundVariableAlias(binding) && TEXT_FIELDS.has(field as VariableBindableTextField)) {
         refs.push({ id: binding.id, location: `Text style "${style.name}".${field}`, scope: TEXT_FIELD_SCOPES[field as VariableBindableTextField],
@@ -395,9 +401,13 @@ export function styleReferences(): VariableReference[] {
   return refs;
 }
 
-export function aliasReferences(exclude = new Set<string>()): VariableReference[] {
+export async function aliasReferences(exclude = new Set<string>()): Promise<VariableReference[]> {
   const refs: VariableReference[] = [];
-  for (const variable of figma.variables.getLocalVariables()) {
+  const [variables, collections] = await Promise.all([
+    figma.variables.getLocalVariablesAsync(),
+    figma.variables.getLocalVariableCollectionsAsync(),
+  ]);
+  for (const variable of variables) {
     for (const [mode, value] of Object.entries(variable.valuesByMode)) {
       if (!isBoundVariableAlias(value)) {
         // Composed color and future nested aliases are visible but not safely editable yet.
@@ -411,7 +421,7 @@ export function aliasReferences(exclude = new Set<string>()): VariableReference[
       });
     }
   }
-  for (const collection of figma.variables.getLocalVariableCollections()) {
+  for (const collection of collections) {
     if ('variableOverrides' in collection) {
       refs.push(...referencesInValue(collection.variableOverrides, `Collection "${collection.name}".variableOverrides`));
     }

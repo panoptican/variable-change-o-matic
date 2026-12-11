@@ -89,7 +89,7 @@ export async function inspectNodes(onProgress?: ProgressCallback, cancel?: Cance
   const inspection: NodeInspection = { refs: [], instanceRefs: [], unreadable: [], inherited: new Set() };
   // An instance's own layer inherits from its main component, which its ID doesn't name.
   const mainComponents = new Map<VariableReference, string>();
-  await walkAllNodes(node => {
+  await walkAllNodes(async node => {
     const found = nodeReferences(node, (location, error, nodeId) => inspection.unreadable.push(unreadableIssue(location, error, nodeId)));
     if (!found.length) return;
     // Walking up the parents and reading style IDs is costly, so only layers with references pay for it.
@@ -97,7 +97,7 @@ export async function inspectNodes(onProgress?: ProgressCallback, cancel?: Cance
     if (isInsideInstance(node)) {
       if (node.type === 'INSTANCE') {
         try {
-          const main = node.mainComponent;
+          const main = await node.getMainComponentAsync();
           if (main) for (const ref of found) mainComponents.set(ref, main.id);
         } catch {
           // Without its main component the binding is counted as a rewrite, which is the safe side.
@@ -128,10 +128,14 @@ export async function scanFile(onProgress?: ProgressCallback, cancel?: CancelTok
   const add = (refs: VariableReference[], counts: ReferenceCounts) => {
     for (const ref of refs) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
   };
-  const inspection = await inspectNodes(onProgress, cancel);
+  const [inspection, styles, aliases] = await Promise.all([
+    inspectNodes(onProgress, cancel),
+    styleReferences(),
+    aliasReferences(),
+  ]);
   add(inspection.refs, nodeBindings);
   add(inspection.instanceRefs, nodeBindings);
-  add(styleReferences(), styleBindings);
-  add(aliasReferences(), variableAliases);
+  add(styles, styleBindings);
+  add(aliases, variableAliases);
   return { nodeBindings, styleBindings, variableAliases, unreadable: inspection.unreadable, inspection };
 }

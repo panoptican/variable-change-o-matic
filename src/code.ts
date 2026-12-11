@@ -14,8 +14,8 @@ function postToUI(msg: MessageToUI) {
   figma.ui.postMessage(msg);
 }
 
-function sendVariables() {
-  const collections = loadVariables();
+async function sendVariables() {
+  const collections = await loadVariables();
   console.log(`[main] Loaded ${collections.reduce((n, c) => n + c.variables.length, 0)} variables from ${collections.length} collections`);
   postToUI({ type: "variables-loaded", collections });
 }
@@ -42,8 +42,9 @@ function scheduleRefresh() {
     }
     refreshTimer = null;
     lastRefresh = Date.now();
-    sendVariables();
-    postToUI({ type: "references-changed" });
+    void sendVariables()
+      .then(() => postToUI({ type: "references-changed" }))
+      .catch((error) => console.warn(`[main] Refresh failed: ${errorMessage(error)}`));
   }, Math.max(400, lastRefresh + 1500 - Date.now()));
 }
 
@@ -51,10 +52,15 @@ function scheduleRefresh() {
 export default function () {
   // showUI turns on themeColors by default, so --figma-color-* tokens follow light and dark mode.
   showUI({ width: 640, height: 480 });
-  figma.on("documentchange", (event) => {
-    lastInspection = null;
-    if (event.documentChanges.some(affectsReferences)) scheduleRefresh();
-  });
+  // Under documentAccess: "dynamic-page", documentchange requires loadAllPagesAsync() first.
+  void figma.loadAllPagesAsync()
+    .then(() => {
+      figma.on("documentchange", (event) => {
+        lastInspection = null;
+        if (event.documentChanges.some(affectsReferences)) scheduleRefresh();
+      });
+    })
+    .catch((error) => console.warn(`[main] Could not watch document changes: ${errorMessage(error)}`));
   figma.on("stylechange", () => {
     lastInspection = null;
     scheduleRefresh();
@@ -67,7 +73,7 @@ export default function () {
     } else if (msg.type === "ping") {
       postToUI({ type: "pong" });
     } else if (msg.type === "refresh-variables") {
-      sendVariables();
+      await sendVariables();
     } else if (msg.type === "scan-references") {
       operationInProgress = true;
       const scan: CancelToken = { canceled: false };
@@ -91,9 +97,9 @@ export default function () {
         const reuse = lastInspection ?? undefined;
         lastInspection = null;
         // Names now, before the merge deletes the sources.
-        const named = (id: string) => ({ id, name: figma.variables.getVariableById(id)?.name ?? id });
-        const keep = named(msg.keepId);
-        const sources = [...new Set(msg.mergeIds)].map(named);
+        const named = async (id: string) => ({ id, name: (await figma.variables.getVariableByIdAsync(id))?.name ?? id });
+        const keep = await named(msg.keepId);
+        const sources = await Promise.all([...new Set(msg.mergeIds)].map(named));
         let recordId: string | undefined;
         const result = await executeMerge(msg.keepId, msg.mergeIds, (scanned, total, detail) => {
           postToUI({ type: "progress-update", operation: "replace", scanned, total, detail });
@@ -112,7 +118,7 @@ export default function () {
         else postToUI({ type: "merge-failed", message: errorMessage(e) });
       } finally {
         operationInProgress = false;
-        sendVariables();
+        await sendVariables();
       }
     } else if (msg.type === "select-node") {
       await selectNode(msg.nodeId);
@@ -124,6 +130,6 @@ export default function () {
     }
   };
 
-  sendVariables();
+  void sendVariables().catch((error) => console.warn(`[main] Initial variable load failed: ${errorMessage(error)}`));
   console.log("[main] Plugin started");
 }
